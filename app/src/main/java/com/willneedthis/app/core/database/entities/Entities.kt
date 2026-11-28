@@ -11,6 +11,7 @@ import androidx.room.PrimaryKey
 import androidx.room.Relation
 import com.willneedthis.app.domain.model.AiStatus
 import com.willneedthis.app.domain.model.ItemType
+import com.willneedthis.app.domain.model.MediaTranscriptStatus
 import com.willneedthis.app.domain.model.TranscriptStatus
 
 @Entity(
@@ -72,6 +73,10 @@ data class SavedItemEntity(
     @ColumnInfo(name = "ai_error") val aiError: String? = null,
     @ColumnInfo(name = "ocr_text") val ocrText: String? = null,
     @ColumnInfo(name = "ocr_done") val ocrDone: Boolean = false,
+    /** What is said in the item's video (e.g. an Instagram reel's audio), transcribed on this phone. */
+    @ColumnInfo(name = "media_transcript") val mediaTranscript: String? = null,
+    /** Null when nobody asked for the audio to be transcribed. */
+    @ColumnInfo(name = "media_transcript_status") val mediaTranscriptStatus: MediaTranscriptStatus? = null,
     @ColumnInfo(name = "metadata_done") val metadataDone: Boolean = false,
     @ColumnInfo(name = "processing_step") val processingStep: String? = null,
     @ColumnInfo(name = "reminder_at") val reminderAt: Long? = null,
@@ -117,7 +122,55 @@ data class VoiceNoteEntity(
 ) {
     val waveformLevels: List<Float>
         get() = waveform.split(',').mapNotNull { it.trim().toIntOrNull()?.div(100f) }
+
+    /** False once the recording was deleted after transcription (Settings: keep voice recordings off). */
+    val hasAudio: Boolean get() = audioPath.isNotBlank()
 }
+
+/** One conversation on the Ask tab, kept so it can be reopened from history. */
+@Entity(tableName = "ask_conversations", indices = [Index("updated_at")])
+data class AskConversationEntity(
+    @PrimaryKey val id: String,
+    val title: String,
+    @ColumnInfo(name = "created_at") val createdAt: Long,
+    @ColumnInfo(name = "updated_at") val updatedAt: Long,
+)
+
+/** A question and the answer it got. Matched saves are stored by id and re-read when shown. */
+@Entity(
+    tableName = "ask_turns",
+    indices = [Index("conversation_id")],
+    foreignKeys = [
+        ForeignKey(
+            entity = AskConversationEntity::class,
+            parentColumns = ["id"],
+            childColumns = ["conversation_id"],
+            onDelete = ForeignKey.CASCADE,
+        ),
+    ],
+)
+data class AskTurnEntity(
+    @PrimaryKey val id: String,
+    @ColumnInfo(name = "conversation_id") val conversationId: String,
+    val question: String,
+    val answer: String? = null,
+    /** "itemId:KIND" pairs, best match first, joined with commas. */
+    val matches: String = "",
+    @ColumnInfo(name = "used_ai") val usedAi: Boolean = false,
+    @ColumnInfo(name = "used_semantic") val usedSemantic: Boolean = false,
+    @ColumnInfo(name = "searched_count") val searchedCount: Int = 0,
+    @ColumnInfo(name = "elapsed_ms") val elapsedMs: Long = 0,
+    val model: String? = null,
+    val error: String? = null,
+    /** The search itself crashed (no answer at all). */
+    val failure: String? = null,
+    @ColumnInfo(name = "created_at") val createdAt: Long,
+)
+
+data class AskConversationSummary(
+    @Embedded val conversation: AskConversationEntity,
+    @ColumnInfo(name = "turn_count") val turnCount: Int,
+)
 
 @Entity(
     tableName = "item_tags",

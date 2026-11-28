@@ -1,6 +1,7 @@
 package com.willneedthis.app.core.ai
 
 import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.addJsonObject
@@ -36,10 +37,13 @@ internal class AnthropicChat(
     private val http: AiHttp,
     private val apiKey: String,
     private val model: String,
+    private val baseUrl: String = ProviderCatalog.ANTHROPIC_BASE,
+    /** A third-party Anthropic-compatible server: send only the widely supported core request. */
+    private val compatible: Boolean = false,
 ) : ChatClient {
 
     override suspend fun complete(request: ChatRequest): ChatReply {
-        val features = ClaudeModels.features(model)
+        val features = if (compatible) ClaudeModels.Features.NONE else ClaudeModels.features(model)
         return try {
             send(request, features)
         } catch (e: AiException) {
@@ -78,22 +82,23 @@ internal class AnthropicChat(
             if (features.serverFallback) put("fallbacks", "default")
         }
         val headers = buildMap {
-            put("x-api-key", apiKey)
-            put("anthropic-version", API_VERSION)
+            if (apiKey.isNotBlank()) put("x-api-key", apiKey)
+            put("anthropic-version", if (compatible) COMPAT_API_VERSION else API_VERSION)
             if (features.serverFallback) put("anthropic-beta", FALLBACK_BETA)
         }
-        val response = http.postJson("${ProviderCatalog.ANTHROPIC_BASE}/messages", headers, body)
+        val response = http.postJson("$baseUrl/messages", headers, body)
 
         // A decline arrives as HTTP 200; check it before reading content.
         val stopReason = response.string("stop_reason")
-        if (stopReason == "refusal") throw AiException(AiException.Kind.REFUSED, "Claude declined this request")
+        if (stopReason == "refusal") throw AiException(AiException.Kind.REFUSED, "The model declined this request")
 
         val text = (response["content"] as? JsonArray).orEmpty()
             .mapNotNull { it as? JsonObject }
             .filter { (it["type"] as? JsonPrimitive)?.contentOrNull == "text" }
             .joinToString("") { (it["text"] as? JsonPrimitive)?.contentOrNull.orEmpty() }
         if (text.isBlank()) {
-            val reason = if (stopReason == "max_tokens") "Claude's reply was cut off" else "Claude returned an empty reply"
+            val who = if (compatible) "The model" else "Claude"
+            val reason = if (stopReason == "max_tokens") "$who's reply was cut off" else "$who returned an empty reply"
             throw AiException(AiException.Kind.BAD_RESPONSE, reason)
         }
         return ChatReply(text, response.string("model") ?: model)
@@ -101,6 +106,8 @@ internal class AnthropicChat(
 
     private companion object {
         const val API_VERSION = "2026-10-21"
+        /** The original Messages API version; every Anthropic-compatible server accepts it. */
+        const val COMPAT_API_VERSION = "2023-06-01"
         const val FALLBACK_BETA = "server-side-fallback-2026-07-01"
         const val MAX_TOKENS = 16_000
     }
@@ -156,13 +163,16 @@ internal class OpenAiCompatChat(
         // Local servers vary in JSON-mode support, so they rely on the prompt plus tolerant parsing.
         val jsonMode = request.schema != null && provider != ProviderId.CUSTOM
         return try {
-            send(request, jsonMode)
+            send(request, jsonMode, plain = false)
         } catch (e: AiException) {
-            if (jsonMode && e.kind == AiException.Kind.BAD_REQUEST && e.httpCode == 400) send(request, false) else throw e
+            // Custom endpoints differ in which options they accept: retry once with the bare request.
+            val simplify = e.kind == AiException.Kind.BAD_REQUEST && e.httpCode == 400 &&
+                (jsonMode || provider == ProviderId.ENDPOINT)
+            if (simplify) send(request, jsonMode = false, plain = provider == ProviderId.ENDPOINT) else throw e
         }
     }
 
-    private suspend fun send(request: ChatRequest, jsonMode: Boolean): ChatReply {
+    private suspend fun send(request: ChatRequest, jsonMode: Boolean, plain: Boolean): ChatReply {
         val body = buildJsonObject {
             put("model", model)
             putJsonArray("messages") {
@@ -181,6 +191,10 @@ internal class OpenAiCompatChat(
                 ProviderId.GROQ -> {
                     put("max_completion_tokens", 4_096)
                     put("temperature", 0.2)
+                }
+                ProviderId.ENDPOINT -> {
+                    put("max_tokens", 4_096)
+                    if (!plain) put("temperature", 0.2)
                 }
                 else -> {
                     put("max_tokens", 4_096)
@@ -257,14 +271,18 @@ internal class GeminiChat(
     }
 }
 
-/** Live model lists: verifying a key this way costs no tokens and keeps model ids current. */
-data class ModelList(val chat: List<String>, val embedding: List<String>)
+/**
+ * Live model lists: verifying a key this way costs no tokens and keeps model ids current.
+ * [resolvedBaseUrl] is set when a custom endpoint only answered with "/v1" appended.
+ */
+data class ModelList(val chat: List<String>, val embedding: List<String>, val resolvedBaseUrl: String? = null)
 
 internal suspend fun fetchModelList(
     http: AiHttp,
     provider: ProviderId,
     baseUrl: String,
     apiKey: String?,
+    format: ApiFormat = ApiFormat.OPENAI,
 ): ModelList = when (provider) {
     ProviderId.GEMINI -> {
         val chat = mutableListOf<String>()
@@ -293,13 +311,56 @@ internal suspend fun fetchModelList(
         val ids = (response["data"] as? JsonArray).orEmpty().mapNotNull { (it as? JsonObject)?.string("id") }
         ModelList(ids.filter { ProviderCatalog.isChatModel(provider, it) }, emptyList())
     }
+    ProviderId.ENDPOINT -> {
+        val headers = when (format) {
+            ApiFormat.ANTHROPIC -> buildMap {
+                if (!apiKey.isNullOrBlank()) put("x-api-key", apiKey)
+                put("anthropic-version", "2023-06-01")
+            }
+            ApiFormat.OPENAI -> bearer(apiKey)
+        }
+        var resolved: String? = null
+        val ids = try {
+            modelIds(http.getJsonElement("$baseUrl/models", headers))
+        } catch (e: AiException) {
+            // Docs often give the bare host; the API itself lives under /v1.
+            if (e.httpCode != 404 || baseUrl.endsWith("/v1")) throw e
+            resolved = "$baseUrl/v1"
+            modelIds(http.getJsonElement("$resolved/models", headers))
+        }
+        ModelList(
+            chat = ids.filter { ProviderCatalog.isChatModel(provider, it) },
+            embedding = if (format == ApiFormat.OPENAI) ids.filter { "embed" in it.lowercase() } else emptyList(),
+            resolvedBaseUrl = resolved,
+        )
+    }
     else -> {
-        val headers = apiKey?.takeIf { it.isNotBlank() }?.let { mapOf("Authorization" to "Bearer $it") } ?: emptyMap()
-        val response = http.getJson("$baseUrl/models", headers)
-        val ids = (response["data"] as? JsonArray).orEmpty().mapNotNull { (it as? JsonObject)?.string("id") }.sorted()
+        val ids = modelIds(http.getJsonElement("$baseUrl/models", bearer(apiKey)))
         ModelList(
             chat = ids.filter { ProviderCatalog.isChatModel(provider, it) },
             embedding = ids.filter { "embed" in it.lowercase() },
         )
     }
+}
+
+private fun bearer(apiKey: String?): Map<String, String> =
+    apiKey?.takeIf { it.isNotBlank() }?.let { mapOf("Authorization" to "Bearer $it") } ?: emptyMap()
+
+/**
+ * Model ids from the shapes servers actually return: {"data":[{"id":..}]} (OpenAI and most
+ * gateways), {"models":[{"name":..}]} (Ollama), or a bare array of objects or strings.
+ */
+internal fun modelIds(element: JsonElement): List<String> {
+    val array = when (element) {
+        is JsonArray -> element
+        is JsonObject -> (element["data"] as? JsonArray) ?: (element["models"] as? JsonArray) ?: JsonArray(emptyList())
+        else -> JsonArray(emptyList())
+    }
+    return array.mapNotNull { entry ->
+        when (entry) {
+            is JsonObject -> entry.string("id") ?: entry.string("name") ?: entry.string("model")
+            is JsonPrimitive -> entry.contentOrNull?.trim()?.takeIf { it.isNotEmpty() }
+            else -> null
+        }?.removePrefix("models/")
+    }.distinct().sorted()
 }

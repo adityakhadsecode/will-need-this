@@ -7,8 +7,10 @@ import com.willneedthis.app.core.database.entities.VoiceNoteEntity
 import com.willneedthis.app.core.files.FileStore
 import com.willneedthis.app.core.metadata.LinkClassifier
 import com.willneedthis.app.core.metadata.LinkMetadata
+import com.willneedthis.app.core.settings.SettingsRepository
 import com.willneedthis.app.data.repository.ItemRepository
 import com.willneedthis.app.domain.model.ItemType
+import com.willneedthis.app.domain.model.MediaTranscriptStatus
 import com.willneedthis.app.domain.model.TranscriptStatus
 import com.willneedthis.app.work.WorkScheduler
 import java.io.File
@@ -53,6 +55,7 @@ class SaveCaptureUseCase @Inject constructor(
     private val repo: ItemRepository,
     private val files: FileStore,
     private val scheduler: WorkScheduler,
+    private val settings: SettingsRepository,
 ) {
 
     fun preview(payload: SharedPayload, displayName: (Uri) -> String?): CapturePreview {
@@ -92,7 +95,8 @@ class SaveCaptureUseCase @Inject constructor(
 
     /**
      * Copies shared files (the share grant ends when the sheet closes), stores the items
-     * and queues background processing. Returns the new item ids.
+     * and queues background processing. [transcribeAudio] asks for a reel's sound to be
+     * transcribed into its notes. Returns the new item ids.
      */
     suspend fun save(
         payload: SharedPayload,
@@ -101,10 +105,12 @@ class SaveCaptureUseCase @Inject constructor(
         folderId: String?,
         voice: CapturedVoice?,
         metadata: LinkMetadata?,
+        transcribeAudio: Boolean = false,
     ): List<String> {
         val now = System.currentTimeMillis()
         val cleanNote = note?.trim()?.ifEmpty { null }
         val ids = mutableListOf<String>()
+        val keepAudio = settings.current().keepVoiceRecordings
 
         if (payload.uris.isEmpty()) {
             val id = newId()
@@ -128,10 +134,11 @@ class SaveCaptureUseCase @Inject constructor(
                 folderLocked = folderId != null,
                 userNote = cleanNote,
                 metadataDone = preview.url == null,
+                mediaTranscriptStatus = if (transcribeAudio && canTranscribeAudio(type)) MediaTranscriptStatus.PENDING else null,
                 createdAt = now,
                 updatedAt = now,
             )
-            repo.insert(item, voice?.let { voiceNoteFor(id, it.recording.file, it, now) })
+            repo.insert(item, voice?.let { voiceNoteFor(id, it.recording.file, it, now, keepAudio) })
             ids += id
         } else {
             payload.uris.forEachIndexed { index, uri ->
@@ -159,7 +166,7 @@ class SaveCaptureUseCase @Inject constructor(
                     createdAt = now + index,
                     updatedAt = now + index,
                 )
-                repo.insert(item, voice?.let { v -> voiceFile?.let { voiceNoteFor(id, it, v, now) } })
+                repo.insert(item, voice?.let { v -> voiceFile?.let { voiceNoteFor(id, it, v, now, keepAudio) } })
                 ids += id
             }
         }
@@ -167,19 +174,47 @@ class SaveCaptureUseCase @Inject constructor(
         return ids
     }
 
+    /** Saves [text] as a note of its own (e.g. what was said in a reel), filed next to its source. */
+    suspend fun saveNote(title: String?, text: String, folderId: String?): String {
+        val now = System.currentTimeMillis()
+        val id = newId()
+        repo.insert(
+            SavedItemEntity(
+                id = id,
+                type = ItemType.NOTE,
+                title = title,
+                sharedText = text,
+                folderId = folderId,
+                folderLocked = folderId != null,
+                metadataDone = true,
+                createdAt = now,
+                updatedAt = now,
+            ),
+        )
+        scheduler.process(id)
+        return id
+    }
+
     /** Adds a voice note to an existing item (detail screen "Record a note"). */
     suspend fun addVoiceNote(itemId: String, voice: CapturedVoice) {
-        val note = voiceNoteFor(itemId, voice.recording.file, voice, System.currentTimeMillis())
+        val note = voiceNoteFor(itemId, voice.recording.file, voice, System.currentTimeMillis(), settings.current().keepVoiceRecordings)
         repo.addVoiceNote(note)
         scheduler.process(itemId, rerun = true)
     }
 
-    private fun voiceNoteFor(itemId: String, scratch: File, voice: CapturedVoice, now: Long): VoiceNoteEntity {
-        val stored = files.adoptRecording(scratch, itemId)
+    private fun voiceNoteFor(itemId: String, scratch: File, voice: CapturedVoice, now: Long, keepAudio: Boolean): VoiceNoteEntity {
+        // Already transcribed and the person doesn't keep recordings: only the words are stored.
+        val dropAudio = !keepAudio && voice.status == TranscriptStatus.DONE && !voice.transcript.isNullOrBlank()
+        val audioPath = if (dropAudio) {
+            scratch.delete()
+            ""
+        } else {
+            files.adoptRecording(scratch, itemId).absolutePath
+        }
         return VoiceNoteEntity(
             id = newId(),
             itemId = itemId,
-            audioPath = stored.absolutePath,
+            audioPath = audioPath,
             durationMs = voice.recording.durationMs,
             transcript = voice.transcript?.ifBlank { null },
             language = voice.language,
@@ -199,6 +234,9 @@ class SaveCaptureUseCase @Inject constructor(
     private fun newId() = UUID.randomUUID().toString()
 
     companion object {
+        /** Saves whose sound can be transcribed into their notes (the video is fetched later). */
+        fun canTranscribeAudio(type: ItemType): Boolean = type == ItemType.INSTAGRAM_REEL
+
         fun typeForMime(mime: String?): ItemType = when {
             mime == null -> ItemType.DOCUMENT
             mime.startsWith("image/") -> ItemType.IMAGE

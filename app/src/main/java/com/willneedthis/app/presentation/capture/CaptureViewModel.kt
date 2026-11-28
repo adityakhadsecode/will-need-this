@@ -62,6 +62,8 @@ data class CaptureUiState(
     val pickedAuto: Boolean = false,
     val voiceFolder: FolderEntity? = null,
     val noteFolder: FolderEntity? = null,
+    /** Transcribe what's said in a shared Instagram reel into its notes. */
+    val transcribeReel: Boolean = false,
     /** Save was tapped mid-recording; it completes once the transcript is in. */
     val saveRequested: Boolean = false,
     val saving: Boolean = false,
@@ -85,6 +87,10 @@ data class CaptureUiState(
 
     /** Something the person made here would be lost by closing. */
     val hasUnsavedWork: Boolean get() = savedIds == null && (captured != null || note.isNotBlank() || body.isNotBlank())
+
+    /** A shared Instagram reel: its audio can be transcribed into the save. */
+    val canTranscribeReel: Boolean
+        get() = mode == CaptureMode.SHARE && preview?.let { !it.isEmpty && SaveCaptureUseCase.canTranscribeAudio(it.type) } == true
 }
 
 @HiltViewModel
@@ -95,7 +101,7 @@ class CaptureViewModel @Inject constructor(
     private val files: FileStore,
     private val whisper: WhisperEngine,
     private val player: VoicePlayer,
-    settings: SettingsRepository,
+    private val settings: SettingsRepository,
     ai: AiGateway,
     val voice: VoiceInput,
 ) : ViewModel() {
@@ -140,6 +146,11 @@ class CaptureViewModel @Inject constructor(
         _state.update { it.copy(mode = mode, payload = payload, preview = preview) }
         viewModelScope.launch { _speechModelReady.value = whisper.isSupported && whisper.hasModel() }
         if (preview == null) return
+        // The reel toggle starts where the person left it last time.
+        viewModelScope.launch {
+            val remembered = settings.current().transcribeReels
+            _state.update { it.copy(transcribeReel = remembered) }
+        }
 
         viewModelScope.launch {
             val duplicate = saveCapture.findDuplicate(preview) ?: return@launch
@@ -241,6 +252,11 @@ class CaptureViewModel @Inject constructor(
         player.seekTo(PREVIEW_KEY, file.absolutePath, fraction)
     }
 
+    fun setTranscribeReel(enabled: Boolean) {
+        _state.update { it.copy(transcribeReel = enabled) }
+        viewModelScope.launch { settings.setTranscribeReels(enabled) }
+    }
+
     fun pickFolder(folder: FolderEntity?) {
         _state.update { it.copy(pickedFolder = folder, pickedAuto = folder == null) }
     }
@@ -289,7 +305,15 @@ class CaptureViewModel @Inject constructor(
                     is FolderChoice.FromNote -> folder.folder.id
                 }
                 val note = if (s.mode == CaptureMode.NOTE) null else s.note
-                val ids = saveCapture.save(payload, preview, note, folderId, s.captured, s.metadata)
+                val ids = saveCapture.save(
+                    payload = payload,
+                    preview = preview,
+                    note = note,
+                    folderId = folderId,
+                    voice = s.captured,
+                    metadata = s.metadata,
+                    transcribeAudio = s.canTranscribeReel && s.transcribeReel,
+                )
                 _state.update { it.copy(saving = false, savedIds = ids) }
             } catch (e: CancellationException) {
                 throw e

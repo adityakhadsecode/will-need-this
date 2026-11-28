@@ -89,6 +89,7 @@ import com.willneedthis.app.presentation.components.PrimaryButton
 import com.willneedthis.app.presentation.components.SecondaryButton
 import com.willneedthis.app.presentation.components.Waveform
 import com.willneedthis.app.presentation.components.WntEaseOut
+import com.willneedthis.app.presentation.components.WntSwitch
 import com.willneedthis.app.presentation.components.pressable
 import com.willneedthis.app.presentation.theme.Wnt
 import com.willneedthis.app.presentation.theme.WntShapes
@@ -277,6 +278,15 @@ fun CaptureSheet(vm: CaptureViewModel, onClose: () -> Unit, onOpenItem: (String)
                         PreviewCard(state)
                     }
 
+                    if (state.canTranscribeReel) {
+                        ReelTranscribeRow(
+                            checked = state.transcribeReel,
+                            speechReady = speechReady,
+                            enabled = !locked,
+                            onChange = vm::setTranscribeReel,
+                        )
+                    }
+
                     if (state.mode == CaptureMode.NOTE) {
                         val focus = remember { FocusRequester() }
                         InnerTextField(
@@ -390,6 +400,41 @@ fun CaptureSheet(vm: CaptureViewModel, onClose: () -> Unit, onOpenItem: (String)
             },
             onDismiss = { confirmDiscard = false },
         )
+    }
+}
+
+/** Instagram reel shared: offer to transcribe what's said in it into the save's notes. */
+@Composable
+private fun ReelTranscribeRow(checked: Boolean, speechReady: Boolean?, enabled: Boolean, onChange: (Boolean) -> Unit) {
+    val c = Wnt.colors
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .clip(WntShapes.inner)
+            .background(if (checked) c.accentSurface else c.surface2)
+            .border(1.dp, if (checked) c.accentBorder else c.border, WntShapes.inner)
+            .padding(start = 14.dp, end = 10.dp, top = 10.dp, bottom = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(
+            painterResource(R.drawable.ic_voice_memo),
+            contentDescription = null,
+            tint = if (checked) c.accent else c.text2,
+            modifier = Modifier.size(22.dp),
+        )
+        Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
+            Text("Transcribe what's said in the reel", style = WntType.body, color = c.text1)
+            Text(
+                if (speechReady == false) {
+                    "Needs a speech model from Settings. It runs as soon as one is downloaded."
+                } else {
+                    "Fetches the reel's audio and adds the words to this save's notes. Runs on this phone."
+                },
+                style = WntType.caption,
+                color = c.text3,
+            )
+        }
+        WntSwitch(checked = checked, onCheckedChange = onChange, enabled = enabled)
     }
 }
 

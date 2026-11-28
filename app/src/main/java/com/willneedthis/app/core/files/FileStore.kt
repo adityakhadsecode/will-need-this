@@ -48,6 +48,30 @@ class FileStore @Inject constructor(@ApplicationContext private val context: Con
 
     fun thumbFileFor(itemId: String): File = File(thumbsDir, "$itemId.img")
 
+    /** Working files for transcribing a saved video's sound; never backed up, cleared when done. */
+    private val mediaScratchDir: File get() = File(context.cacheDir, "media-audio").also { it.mkdirs() }
+
+    /** The downloaded (or hand-picked) video whose audio gets transcribed. */
+    fun mediaSourceFile(itemId: String): File = File(mediaScratchDir, "$itemId.src")
+
+    /** The decoded 16 kHz mono WAV handed to whisper.cpp. */
+    fun mediaWavFile(itemId: String): File = File(mediaScratchDir, "$itemId.wav")
+
+    fun clearMediaScratch(itemId: String) {
+        runCatching {
+            mediaSourceFile(itemId).delete()
+            mediaWavFile(itemId).delete()
+        }
+    }
+
+    /** Copies a picked video into [dest] while the picker's read grant is alive. */
+    suspend fun copyUriTo(uri: Uri, dest: File) = withContext(Dispatchers.IO) {
+        dest.parentFile?.mkdirs()
+        val input = context.contentResolver.openInputStream(uri) ?: throw IOException("Couldn't read that file")
+        input.use { source -> dest.outputStream().use { source.copyTo(it, 1 shl 16) } }
+        if (dest.length() == 0L) throw IOException("That file is empty")
+    }
+
     /** Copies shared content into app storage; must run while the share grant is alive. */
     suspend fun importUri(uri: Uri, itemId: String, mimeHint: String?): ImportedFile = withContext(Dispatchers.IO) {
         val resolver = context.contentResolver

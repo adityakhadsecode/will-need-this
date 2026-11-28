@@ -13,7 +13,7 @@ import com.willneedthis.app.core.files.FileStore
 import com.willneedthis.app.core.search.FtsQuery
 import com.willneedthis.app.core.vector.VectorStore
 import com.willneedthis.app.domain.model.AiStatus
-import com.willneedthis.app.domain.model.VaultFilter
+import com.willneedthis.app.domain.model.cleanHashtag
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.catch
 import java.net.URI
@@ -32,13 +32,14 @@ class ItemRepository @Inject constructor(
 
     // ---- Observation -------------------------------------------------------------------
 
-    /** The Vault list: a filter chip plus the search box (every word must match, as a prefix). */
-    fun observeVault(filter: VaultFilter, query: String): Flow<List<ItemWithRelations>> {
-        val match = query.takeIf { it.isNotBlank() }?.let { FtsQuery.build(it, matchAll = true) }
-        val source = if (match == null) {
-            items.observeByTypes(filter.typeNames)
-        } else {
-            items.observeSearch(match, filter.typeNames)
+    /** The Vault list: an optional hashtag plus the search box (every word must match, as a prefix). */
+    fun observeVault(tag: String?, query: String): Flow<List<ItemWithRelations>> {
+        val match = query.takeIf { it.isNotBlank() }?.let { FtsQuery.build(it, matchAll = true) }?.takeIf { it.isNotBlank() }
+        val source = when {
+            match == null && tag == null -> items.observeAll()
+            match == null -> items.observeWithTag(tag!!)
+            tag == null -> items.observeSearch(match)
+            else -> items.observeSearchWithTag(match, tag)
         }
         return source.catch { emit(emptyList()) }
     }
@@ -90,6 +91,8 @@ class ItemRepository @Inject constructor(
 
     suspend fun itemsAwaitingTranscript(): List<String> = voiceNotes.itemsAwaitingTranscript()
 
+    suspend fun idsAwaitingMediaTranscript(): List<String> = items.idsAwaitingMediaTranscript()
+
     suspend fun voiceNotesFor(itemId: String): List<VoiceNoteEntity> = voiceNotes.forItem(itemId)
 
     // ---- Writes ------------------------------------------------------------------------
@@ -123,6 +126,20 @@ class ItemRepository @Inject constructor(
 
     suspend fun updateVoiceNote(note: VoiceNoteEntity) = voiceNotes.update(note)
 
+    /** Deletes a transcribed note's recording and keeps its text (Settings: keep voice recordings off). */
+    suspend fun dropRecording(note: VoiceNoteEntity) {
+        if (!note.hasAudio) return
+        files.deleteQuietly(note.audioPath)
+        voiceNotes.update(note.copy(audioPath = ""))
+    }
+
+    /** Applies "don't keep recordings" to every voice note that's already transcribed. Returns how many. */
+    suspend fun dropTranscribedRecordings(): Int {
+        val notes = voiceNotes.transcribedWithAudio().filter { !it.transcript.isNullOrBlank() }
+        notes.forEach { dropRecording(it) }
+        return notes.size
+    }
+
     suspend fun setTags(itemId: String, names: List<String>) {
         db.withTransaction {
             tags.clear(itemId)
@@ -131,7 +148,7 @@ class ItemRepository @Inject constructor(
     }
 
     suspend fun addTag(itemId: String, tag: String) {
-        val clean = tag.trim().removePrefix("#").lowercase().take(32)
+        val clean = cleanHashtag(tag)
         if (clean.isEmpty()) return
         tags.insertAll(listOf(TagEntity(itemId, clean)))
         refreshSearchText(itemId)
@@ -173,6 +190,7 @@ class ItemRepository @Inject constructor(
         files.deleteQuietly(full.item.mediaPath)
         files.deleteQuietly(full.item.thumbnailPath)
         full.voiceNotes.forEach { files.deleteQuietly(it.audioPath) }
+        files.clearMediaScratch(itemId)
     }
 
     /** Rebuilds the denormalised text that keyword search covers. Returns it. */
@@ -209,6 +227,7 @@ object SearchText {
             full.folder?.name,
             full.tagNames.joinToString(" ").ifEmpty { null },
             full.voiceNotes.mapNotNull { it.transcript }.joinToString(" ").ifEmpty { null },
+            item.mediaTranscript,
             item.ocrText,
             item.sharedText?.takeIf { it != item.url },
             item.type.label,
@@ -233,6 +252,7 @@ object SearchText {
             item.aiSummary,
             full.tagNames.takeIf { it.isNotEmpty() }?.joinToString(", ")?.let { "Tags: $it" },
             item.description?.take(800),
+            item.mediaTranscript?.take(1_500)?.let { "Said in the video: $it" },
             item.ocrText?.take(1_200)?.let { "Text in image: $it" },
             item.sharedText?.takeIf { it != item.url }?.take(800),
         )

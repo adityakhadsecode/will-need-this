@@ -40,29 +40,48 @@ enum class ItemType(val label: String) {
         }
 }
 
-/** Vault filter chips. Filters overlap on purpose (a Short is both a Reel-style clip and YouTube). */
-enum class VaultFilter(val label: String, val types: Set<ItemType>?) {
-    ALL("All", null),
-    REELS("Reels", setOf(ItemType.INSTAGRAM_REEL, ItemType.INSTAGRAM_POST, ItemType.YOUTUBE_SHORT)),
-    YOUTUBE("YouTube", setOf(ItemType.YOUTUBE_VIDEO, ItemType.YOUTUBE_SHORT, ItemType.YOUTUBE_CHANNEL)),
-    CHANNELS("Channels", setOf(ItemType.INSTAGRAM_PROFILE, ItemType.YOUTUBE_CHANNEL)),
-    AUDIO("Audio", setOf(ItemType.AUDIO, ItemType.VOICE_MEMO)),
-    SCREENSHOTS("Screenshots", setOf(ItemType.IMAGE)),
-    LINKS("Links", setOf(ItemType.LINK, ItemType.X_POST)),
-    FILES("Files", setOf(ItemType.DOCUMENT, ItemType.VIDEO)),
-    NOTES("Notes", setOf(ItemType.NOTE));
-
-    val typeNames: List<String> get() = (types ?: ItemType.entries.toSet()).map { it.name }
-}
-
 enum class AiStatus { PENDING, DONE, SKIPPED, FAILED }
 
 enum class TranscriptStatus { PENDING, DONE, NO_MODEL, EMPTY, FAILED }
+
+/** Transcribing the sound of a saved video (an Instagram reel). Stored by name in Room. */
+enum class MediaTranscriptStatus {
+    /** Asked for; waiting for (or running in) the background pipeline. */
+    PENDING,
+    DONE,
+    /** The video has no speech, or no audio track. */
+    EMPTY,
+    /** No speech model installed yet; picked up again once one is. */
+    NO_MODEL,
+    /** The video couldn't be fetched (private reel, or Instagram wanted a login). */
+    NO_MEDIA,
+    FAILED,
+}
+
+/** A chip on the Vault's hashtag row: one the person added ([pinned]) or a popular one. */
+data class HashtagChip(val tag: String, val count: Int, val pinned: Boolean) {
+    companion object {
+        /**
+         * The row: the person's hashtags in their order, then the most used ones they haven't
+         * removed. [popular] is ordered by use.
+         */
+        fun row(pinned: List<String>, hidden: Set<String>, popular: List<Pair<String, Int>>): List<HashtagChip> {
+            val counts = popular.toMap()
+            return pinned.map { HashtagChip(it, counts[it] ?: 0, pinned = true) } +
+                popular.filter { (tag, _) -> tag !in hidden && tag !in pinned }.map { (tag, count) -> HashtagChip(tag, count, pinned = false) }
+        }
+    }
+}
+
+/** Tags are stored lowercase without the "#": "#Home Workouts " becomes "home workouts". */
+fun cleanHashtag(raw: String): String =
+    raw.trim().trimStart('#').trim().replace(Regex("\\s+"), " ").lowercase().take(32)
 
 /** Human-readable label for the background step currently running on an item. */
 object ProcessingStep {
     const val PREVIEW = "Fetching preview"
     const val TRANSCRIBING = "Transcribing voice note"
+    const val TRANSCRIBING_MEDIA = "Transcribing the reel's audio"
     const val READING_TEXT = "Reading text in image"
     const val ORGANIZING = "Organizing with AI"
     const val INDEXING = "Indexing for search"

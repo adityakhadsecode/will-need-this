@@ -30,15 +30,19 @@ class AiGateway @Inject constructor(
     data class ChatTarget(
         val provider: ProviderId,
         val model: String,
+        /** What the person calls this provider (their custom endpoint's name, or the built-in label). */
+        val providerName: String,
         internal val apiKey: String?,
         internal val baseUrl: String,
+        internal val format: ApiFormat = ApiFormat.OPENAI,
     ) {
-        val label: String get() = "${provider.label} · $model"
+        val label: String get() = "$providerName · $model"
     }
 
     data class EmbeddingTarget(
         val provider: ProviderId,
         val model: String,
+        val providerName: String,
         internal val apiKey: String?,
         internal val baseUrl: String,
     ) {
@@ -73,7 +77,7 @@ class AiGateway @Inject constructor(
             ),
         )
         val obj = JsonExtract.objectFrom(reply.text, json)
-        return Prompts.parseOrganize(obj, input, "${target.provider.label} · ${reply.model}")
+        return Prompts.parseOrganize(obj, input, "${target.providerName} · ${reply.model}")
     }
 
     suspend fun ask(
@@ -92,14 +96,14 @@ class AiGateway @Inject constructor(
             ),
         )
         val obj = JsonExtract.objectFrom(reply.text, json)
-        return Prompts.parseAsk(obj, candidates, "${target.provider.label} · ${reply.model}")
+        return Prompts.parseAsk(obj, candidates, "${target.providerName} · ${reply.model}")
     }
 
     suspend fun embed(target: EmbeddingTarget, texts: List<String>, isQuery: Boolean): List<FloatArray> {
         if (texts.isEmpty()) return emptyList()
         val client: EmbeddingClient = when (target.provider) {
             ProviderId.GEMINI -> GeminiEmbeddings(aiHttp, target.apiKey.orEmpty(), target.model)
-            ProviderId.OPENAI, ProviderId.CUSTOM ->
+            ProviderId.OPENAI, ProviderId.CUSTOM, ProviderId.ENDPOINT ->
                 OpenAiCompatEmbeddings(aiHttp, target.provider, target.baseUrl, target.apiKey, target.model)
             ProviderId.ANTHROPIC, ProviderId.GROQ ->
                 throw AiException(AiException.Kind.NOT_CONFIGURED, "${target.provider.label} has no embedding models")
@@ -111,16 +115,29 @@ class AiGateway @Inject constructor(
      * Checks a key by listing the provider's models: no tokens spent, and the result
      * doubles as an up-to-date model picker. Throws [AiException] when the key is rejected.
      */
-    suspend fun verify(provider: ProviderId, apiKey: String?, customBaseUrl: String): ModelList {
+    suspend fun verify(
+        provider: ProviderId,
+        apiKey: String?,
+        customBaseUrl: String,
+        endpoint: EndpointConfig = EndpointConfig(),
+    ): ModelList {
         if (provider.requiresKey && apiKey.isNullOrBlank()) {
             throw AiException(AiException.Kind.NOT_CONFIGURED, "Enter an API key first")
         }
-        return fetchModelList(aiHttp, provider, ProviderCatalog.baseUrl(provider, customBaseUrl), apiKey?.trim())
+        if (provider == ProviderId.ENDPOINT && !endpoint.isConfigured) {
+            throw AiException(AiException.Kind.NOT_CONFIGURED, "Enter the endpoint's base URL, like ${endpoint.format.example}")
+        }
+        val base = ProviderCatalog.baseUrl(provider, customBaseUrl, endpoint.baseUrl)
+        return fetchModelList(aiHttp, provider, base, apiKey?.trim(), endpoint.format)
     }
 
     private fun chatClient(target: ChatTarget): ChatClient = when (target.provider) {
         ProviderId.GEMINI -> GeminiChat(aiHttp, target.apiKey.orEmpty(), target.model)
         ProviderId.ANTHROPIC -> AnthropicChat(aiHttp, target.apiKey.orEmpty(), target.model)
+        ProviderId.ENDPOINT -> when (target.format) {
+            ApiFormat.ANTHROPIC -> AnthropicChat(aiHttp, target.apiKey.orEmpty(), target.model, target.baseUrl, compatible = true)
+            ApiFormat.OPENAI -> OpenAiCompatChat(aiHttp, target.provider, target.baseUrl, target.apiKey, target.model)
+        }
         ProviderId.OPENAI, ProviderId.GROQ, ProviderId.CUSTOM ->
             OpenAiCompatChat(aiHttp, target.provider, target.baseUrl, target.apiKey, target.model)
     }
@@ -129,16 +146,33 @@ class AiGateway @Inject constructor(
         val provider = s.provider ?: return null
         val key = secrets.get(provider.secretName)
         if (provider.requiresKey && key.isNullOrBlank()) return null
-        return ChatTarget(provider, s.modelFor(provider), key, ProviderCatalog.baseUrl(provider, s.customBaseUrl))
+        if (provider == ProviderId.ENDPOINT && !s.endpoint.isConfigured) return null
+        // A custom endpoint has no default model; until one is picked there's nothing to call.
+        val model = s.modelFor(provider).takeIf { it.isNotBlank() } ?: return null
+        return ChatTarget(
+            provider = provider,
+            model = model,
+            providerName = s.providerName(provider),
+            apiKey = key,
+            baseUrl = ProviderCatalog.baseUrl(provider, s.customBaseUrl, s.endpoint.baseUrl),
+            format = s.endpoint.format,
+        )
     }
 
     private fun resolveEmbedding(s: AppSettings): EmbeddingTarget? {
         fun targetFor(provider: ProviderId, model: String?): EmbeddingTarget? {
             if (!provider.supportsEmbeddings) return null
+            if (provider == ProviderId.ENDPOINT && (!s.endpoint.isConfigured || s.endpoint.format != ApiFormat.OPENAI)) return null
             val key = secrets.get(provider.secretName)
             if (provider.requiresKey && key.isNullOrBlank()) return null
             val resolvedModel = model?.takeIf { it.isNotBlank() } ?: ProviderCatalog.defaultEmbeddingModel(provider) ?: return null
-            return EmbeddingTarget(provider, resolvedModel, key, ProviderCatalog.baseUrl(provider, s.customBaseUrl))
+            return EmbeddingTarget(
+                provider = provider,
+                model = resolvedModel,
+                providerName = s.providerName(provider),
+                apiKey = key,
+                baseUrl = ProviderCatalog.baseUrl(provider, s.customBaseUrl, s.endpoint.baseUrl),
+            )
         }
         return when (val choice = s.embeddingChoice) {
             AppSettings.EMBEDDING_OFF -> null
@@ -146,7 +180,8 @@ class AiGateway @Inject constructor(
                 // The chat provider when it can embed; otherwise any cloud key that can.
                 val order = listOfNotNull(s.provider, ProviderId.GEMINI, ProviderId.OPENAI).distinct()
                 order.firstNotNullOfOrNull { provider ->
-                    if (provider == ProviderId.CUSTOM && s.provider != ProviderId.CUSTOM) null else targetFor(provider, null)
+                    val local = provider == ProviderId.CUSTOM || provider == ProviderId.ENDPOINT
+                    if (local && s.provider != provider) null else targetFor(provider, null)
                 }
             }
             else -> {

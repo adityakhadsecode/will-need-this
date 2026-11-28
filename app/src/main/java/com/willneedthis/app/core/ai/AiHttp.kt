@@ -4,6 +4,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import okhttp3.Call
 import okhttp3.Callback
@@ -28,16 +29,25 @@ internal class AiHttp(private val http: OkHttpClient, private val json: Json) {
         return execute(request)
     }
 
-    suspend fun getJson(url: String, headers: Map<String, String>): JsonObject {
+    suspend fun getJson(url: String, headers: Map<String, String>): JsonObject =
+        getJsonElement(url, headers) as? JsonObject
+            ?: throw AiException(AiException.Kind.BAD_RESPONSE, "The provider returned an unreadable response")
+
+    /** Like [getJson], but some servers answer with a bare JSON array (e.g. model lists). */
+    suspend fun getJsonElement(url: String, headers: Map<String, String>): JsonElement {
         val request = Request.Builder()
             .url(url)
             .apply { headers.forEach { (name, value) -> header(name, value) } }
             .get()
             .build()
-        return execute(request)
+        return executeElement(request)
     }
 
-    private suspend fun execute(request: Request): JsonObject {
+    private suspend fun execute(request: Request): JsonObject =
+        executeElement(request) as? JsonObject
+            ?: throw AiException(AiException.Kind.BAD_RESPONSE, "The provider returned an unreadable response")
+
+    private suspend fun executeElement(request: Request): JsonElement {
         val (code, text) = try {
             val response = http.newCall(request).await()
             withContext(Dispatchers.IO) { response.use { it.code to it.body?.string().orEmpty() } }
@@ -47,8 +57,10 @@ internal class AiHttp(private val http: OkHttpClient, private val json: Json) {
             throw AiException(AiException.Kind.BAD_REQUEST, "Invalid server address", e)
         }
         if (code !in 200..299) throw AiException.forHttp(code, errorMessage(text))
-        return runCatching { json.parseToJsonElement(text) as JsonObject }.getOrElse {
-            throw AiException(AiException.Kind.BAD_RESPONSE, "The provider returned an unreadable response")
+        return runCatching { json.parseToJsonElement(text) }.getOrElse {
+            // A web page instead of JSON usually means the base URL points at a website, not the API.
+            val hint = if (text.trimStart().startsWith("<")) "That address returned a web page, not an API response. Check the base URL." else null
+            throw AiException(AiException.Kind.BAD_RESPONSE, hint ?: "The provider returned an unreadable response")
         }
     }
 

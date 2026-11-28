@@ -7,6 +7,9 @@ import androidx.room.Query
 import androidx.room.Transaction
 import androidx.room.Update
 import androidx.room.Upsert
+import com.willneedthis.app.core.database.entities.AskConversationEntity
+import com.willneedthis.app.core.database.entities.AskConversationSummary
+import com.willneedthis.app.core.database.entities.AskTurnEntity
 import com.willneedthis.app.core.database.entities.EmbeddingEntity
 import com.willneedthis.app.core.database.entities.FolderEntity
 import com.willneedthis.app.core.database.entities.FolderWithCount
@@ -44,20 +47,27 @@ interface ItemDao {
     suspend fun getManyWithRelations(ids: List<String>): List<ItemWithRelations>
 
     @Transaction
-    @Query(
-        "SELECT * FROM saved_items WHERE is_archived = 0 AND type IN (:types) " +
-            "ORDER BY created_at DESC",
-    )
-    fun observeByTypes(types: List<String>): Flow<List<ItemWithRelations>>
+    @Query("SELECT * FROM saved_items WHERE is_archived = 0 ORDER BY created_at DESC")
+    fun observeAll(): Flow<List<ItemWithRelations>>
 
     @Transaction
     @Query(
         "SELECT saved_items.* FROM saved_items " +
             "JOIN saved_items_fts ON saved_items.rowid = saved_items_fts.rowid " +
             "WHERE saved_items_fts MATCH :match AND saved_items.is_archived = 0 " +
-            "AND saved_items.type IN (:types) ORDER BY saved_items.created_at DESC",
+            "ORDER BY saved_items.created_at DESC",
     )
-    fun observeSearch(match: String, types: List<String>): Flow<List<ItemWithRelations>>
+    fun observeSearch(match: String): Flow<List<ItemWithRelations>>
+
+    @Transaction
+    @Query(
+        "SELECT saved_items.* FROM saved_items " +
+            "JOIN saved_items_fts ON saved_items.rowid = saved_items_fts.rowid " +
+            "WHERE saved_items_fts MATCH :match AND saved_items.is_archived = 0 " +
+            "AND saved_items.id IN (SELECT item_id FROM item_tags WHERE tag = :tag) " +
+            "ORDER BY saved_items.created_at DESC",
+    )
+    fun observeSearchWithTag(match: String, tag: String): Flow<List<ItemWithRelations>>
 
     @Transaction
     @Query("SELECT * FROM saved_items WHERE folder_id = :folderId AND is_archived = 0 ORDER BY created_at DESC")
@@ -108,6 +118,9 @@ interface ItemDao {
 
     @Query("SELECT id FROM saved_items WHERE ai_status IN ('PENDING','FAILED','SKIPPED')")
     suspend fun idsNeedingAi(): List<String>
+
+    @Query("SELECT id FROM saved_items WHERE media_transcript_status IN ('PENDING','NO_MODEL')")
+    suspend fun idsAwaitingMediaTranscript(): List<String>
 
     @Query("SELECT COUNT(*) FROM saved_items")
     suspend fun count(): Int
@@ -172,6 +185,37 @@ interface VoiceNoteDao {
 
     @Query("SELECT DISTINCT item_id FROM voice_notes WHERE transcript_status IN ('PENDING','NO_MODEL')")
     suspend fun itemsAwaitingTranscript(): List<String>
+
+    /** Transcribed notes that still keep their recording on disk. */
+    @Query("SELECT * FROM voice_notes WHERE transcript_status = 'DONE' AND audio_path != ''")
+    suspend fun transcribedWithAudio(): List<VoiceNoteEntity>
+}
+
+@Dao
+interface AskDao {
+    @Upsert
+    suspend fun upsertConversation(conversation: AskConversationEntity)
+
+    @Upsert
+    suspend fun upsertTurn(turn: AskTurnEntity)
+
+    @Query("SELECT * FROM ask_conversations WHERE id = :id")
+    suspend fun conversation(id: String): AskConversationEntity?
+
+    @Query(
+        "SELECT ask_conversations.*, (SELECT COUNT(*) FROM ask_turns WHERE ask_turns.conversation_id = ask_conversations.id) " +
+            "AS turn_count FROM ask_conversations ORDER BY updated_at DESC",
+    )
+    fun observeConversations(): Flow<List<AskConversationSummary>>
+
+    @Query("SELECT * FROM ask_turns WHERE conversation_id = :conversationId ORDER BY created_at")
+    suspend fun turns(conversationId: String): List<AskTurnEntity>
+
+    @Query("DELETE FROM ask_conversations WHERE id = :id")
+    suspend fun deleteConversation(id: String)
+
+    @Query("DELETE FROM ask_conversations")
+    suspend fun deleteAll()
 }
 
 @Dao

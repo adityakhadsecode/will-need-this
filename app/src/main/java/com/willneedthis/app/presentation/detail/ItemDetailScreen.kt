@@ -2,6 +2,8 @@ package com.willneedthis.app.presentation.detail
 
 import android.text.format.DateFormat
 import android.widget.Toast
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -55,11 +57,14 @@ import coil3.compose.AsyncImage
 import com.willneedthis.app.R
 import com.willneedthis.app.core.audio.VoicePlayer
 import com.willneedthis.app.core.database.entities.ItemWithRelations
+import com.willneedthis.app.core.database.entities.SavedItemEntity
 import com.willneedthis.app.core.database.entities.VoiceNoteEntity
 import com.willneedthis.app.domain.model.AiStatus
 import com.willneedthis.app.domain.model.ItemType
+import com.willneedthis.app.domain.model.MediaTranscriptStatus
 import com.willneedthis.app.domain.model.ProcessingStep
 import com.willneedthis.app.domain.model.TranscriptStatus
+import com.willneedthis.app.domain.usecase.SaveCaptureUseCase
 import com.willneedthis.app.presentation.common.ItemActions
 import com.willneedthis.app.presentation.common.VoiceInput
 import com.willneedthis.app.presentation.common.rememberMicAction
@@ -114,7 +119,12 @@ fun ItemDetailScreen(
     val voice by vm.voice.state.collectAsStateWithLifecycle()
     val voiceMessage by vm.voiceMessage.collectAsStateWithLifecycle()
     val transcribing by vm.transcribing.collectAsStateWithLifecycle()
+    val message by vm.message.collectAsStateWithLifecycle()
     val onRecord = rememberMicAction(vm::toggleRecording)
+    // A downloaded copy of the reel, for when Instagram won't hand the video over.
+    val pickVideo = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        uri?.let(vm::transcribeReelFrom)
+    }
 
     var menu by remember { mutableStateOf(false) }
     var pickingFolder by remember { mutableStateOf(false) }
@@ -129,6 +139,12 @@ fun ItemDetailScreen(
     // Deleted while open (here, from a notification, or a restore): leave quietly.
     LaunchedEffect(load) {
         if (load is ItemDetailViewModel.Load.Missing) onBack()
+    }
+
+    LaunchedEffect(message) {
+        val text = message ?: return@LaunchedEffect
+        Toast.makeText(context, text, Toast.LENGTH_SHORT).show()
+        vm.dismissMessage()
     }
 
     val full = (load as? ItemDetailViewModel.Load.Ready)?.full
@@ -210,6 +226,20 @@ fun ItemDetailScreen(
             )
 
             NoteCard(note = item.userNote, onEdit = { editingNote = true })
+
+            if (SaveCaptureUseCase.canTranscribeAudio(item.type) || item.mediaTranscriptStatus != null) {
+                ReelTranscriptCard(
+                    item = item,
+                    onTranscribe = vm::transcribeReel,
+                    onPickVideo = { pickVideo.launch(arrayOf("video/*", "audio/*")) },
+                    onCopy = { text ->
+                        ItemActions.copyText(context, "Said in the reel", text)
+                        Toast.makeText(context, "Copied", Toast.LENGTH_SHORT).show()
+                    },
+                    onSaveAsNote = vm::saveReelTranscriptAsNote,
+                    onOpenSettings = onOpenSettings,
+                )
+            }
 
             DetailsCard(full, onOpenLink = { ItemActions.open(context, item) }, onCopyLink = {
                 ItemActions.copyLink(context, item)
@@ -532,20 +562,33 @@ private fun VoiceNoteBlock(
 ) {
     val c = Wnt.colors
     val active = player.key == note.id
-    Row(
-        Modifier.fillMaxWidth().padding(top = 14.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(14.dp),
-    ) {
-        PlayButton(playing = active && player.isPlaying, onClick = { onToggle(note) }, size = 54.dp)
-        Waveform(
-            levels = note.waveformLevels,
-            progress = if (active) player.progress else 0f,
-            onSeek = { fraction -> onSeek(note, fraction) },
-            modifier = Modifier.weight(1f).height(44.dp),
-        )
-        val position = if (active) "${Formatters.duration(player.positionMs)} / " else ""
-        Text(position + Formatters.duration(note.durationMs), style = WntType.mono, color = c.text2)
+    if (note.hasAudio) {
+        Row(
+            Modifier.fillMaxWidth().padding(top = 14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(14.dp),
+        ) {
+            PlayButton(playing = active && player.isPlaying, onClick = { onToggle(note) }, size = 54.dp)
+            Waveform(
+                levels = note.waveformLevels,
+                progress = if (active) player.progress else 0f,
+                onSeek = { fraction -> onSeek(note, fraction) },
+                modifier = Modifier.weight(1f).height(44.dp),
+            )
+            val position = if (active) "${Formatters.duration(player.positionMs)} / " else ""
+            Text(position + Formatters.duration(note.durationMs), style = WntType.mono, color = c.text2)
+        }
+    } else {
+        // "Keep voice recordings" is off: the words stayed, the audio was deleted.
+        Row(
+            Modifier.fillMaxWidth().padding(top = 14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Icon(painterResource(R.drawable.ic_voice_memo), contentDescription = null, tint = c.text3, modifier = Modifier.size(18.dp))
+            Text("Recording deleted · text kept", style = WntType.bodySmall, color = c.text3, modifier = Modifier.weight(1f))
+            Text(Formatters.duration(note.durationMs), style = WntType.mono, color = c.text3)
+        }
     }
     Column(
         Modifier
@@ -744,6 +787,114 @@ private fun NoteCard(note: String?, onEdit: () -> Unit) {
         } else {
             SelectionContainer {
                 Text(note, style = WntType.body, color = c.text1, modifier = Modifier.padding(top = 8.dp))
+            }
+        }
+    }
+}
+
+/**
+ * What's said in a reel: the video's audio, transcribed on this phone. It's searchable, the
+ * AI reads it when filing, and it can be kept as a note of its own.
+ */
+@Composable
+private fun ReelTranscriptCard(
+    item: SavedItemEntity,
+    onTranscribe: () -> Unit,
+    onPickVideo: () -> Unit,
+    onCopy: (String) -> Unit,
+    onSaveAsNote: () -> Unit,
+    onOpenSettings: () -> Unit,
+) {
+    val c = Wnt.colors
+    val status = item.mediaTranscriptStatus
+    val transcript = item.mediaTranscript?.trim()?.takeIf { it.isNotEmpty() }
+    WntCard {
+        CardHeader("Said in the reel", accent = status == MediaTranscriptStatus.DONE) {
+            if (status == MediaTranscriptStatus.DONE && transcript != null) {
+                TextAction("Copy") { onCopy(transcript) }
+            } else {
+                Text("whisper.cpp · local", style = WntType.monoSmall, color = c.text3)
+            }
+        }
+        Column(Modifier.padding(top = 10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            when (status) {
+                null -> {
+                    Text(
+                        "Get the reel's audio and turn what's said into text. It runs on this phone and keeps going if you leave.",
+                        style = WntType.body,
+                        color = c.text2,
+                    )
+                    Pill("Transcribe the reel's audio", icon = R.drawable.ic_voice_memo, style = PillStyle.Accent, height = 38.dp, onClick = onTranscribe)
+                }
+                MediaTranscriptStatus.PENDING -> SpinnerLine(
+                    if (item.processingStep == ProcessingStep.TRANSCRIBING_MEDIA) "Transcribing the reel's audio…" else "Waiting to start…",
+                )
+                MediaTranscriptStatus.DONE -> {
+                    if (transcript != null) {
+                        TranscriptText(transcript)
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Pill("Save as a note", icon = R.drawable.ic_note, style = PillStyle.Accent, height = 36.dp, onClick = onSaveAsNote)
+                            Pill("Transcribe again", icon = R.drawable.ic_refresh, style = PillStyle.Outline, textStyle = WntType.chip, height = 36.dp, onClick = onTranscribe)
+                        }
+                    } else {
+                        Text("No speech was found in this reel.", style = WntType.body, color = c.text3)
+                    }
+                }
+                MediaTranscriptStatus.EMPTY -> {
+                    Text("No speech was found in this reel. It may be music only.", style = WntType.body, color = c.text3)
+                    Pill("Try again", icon = R.drawable.ic_refresh, style = PillStyle.Outline, textStyle = WntType.chip, height = 36.dp, onClick = onTranscribe)
+                }
+                MediaTranscriptStatus.NO_MODEL -> {
+                    Text("This phone needs a speech model first. Download one in Settings and the reel is transcribed then.", style = WntType.body, color = c.text2)
+                    Pill("Get a speech model", icon = R.drawable.ic_download, style = PillStyle.Accent, height = 36.dp, onClick = onOpenSettings)
+                }
+                MediaTranscriptStatus.NO_MEDIA -> {
+                    Text(
+                        "Instagram didn't hand over the video. It may be private or removed. If you saved a copy of it, choose that file.",
+                        style = WntType.body,
+                        color = c.text2,
+                    )
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Pill("Choose the video", icon = R.drawable.ic_video, style = PillStyle.Accent, height = 36.dp, onClick = onPickVideo)
+                        Pill("Try again", icon = R.drawable.ic_refresh, style = PillStyle.Outline, textStyle = WntType.chip, height = 36.dp, onClick = onTranscribe)
+                    }
+                }
+                MediaTranscriptStatus.FAILED -> {
+                    Text("Transcribing the reel didn't work last time.", style = WntType.body, color = c.text2)
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Pill("Try again", icon = R.drawable.ic_refresh, style = PillStyle.Accent, height = 36.dp, onClick = onTranscribe)
+                        Pill("Choose the video", icon = R.drawable.ic_video, style = PillStyle.Outline, textStyle = WntType.chip, height = 36.dp, onClick = onPickVideo)
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun TranscriptText(text: String) {
+    val c = Wnt.colors
+    var expanded by remember { mutableStateOf(false) }
+    val long = text.length > 280
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .clip(WntShapes.inner)
+            .background(c.surface2)
+            .padding(horizontal = 16.dp, vertical = 14.dp),
+    ) {
+        SelectionContainer {
+            Text(
+                "“$text”",
+                style = WntType.body,
+                color = c.text1,
+                maxLines = if (expanded || !long) Int.MAX_VALUE else 6,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        if (long) {
+            Box(Modifier.padding(top = 4.dp)) {
+                TextAction(if (expanded) "Show less" else "Show all") { expanded = !expanded }
             }
         }
     }

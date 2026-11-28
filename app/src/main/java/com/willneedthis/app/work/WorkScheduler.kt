@@ -78,16 +78,22 @@ class WorkScheduler @Inject constructor(@ApplicationContext private val context:
         work.enqueueUniquePeriodicWork(UNIQUE_AUTO_BACKUP, ExistingPeriodicWorkPolicy.UPDATE, request)
     }
 
+    /**
+     * Backs up now. Replaces a manual backup that is still waiting (e.g. backing off after a
+     * failure), so tapping "Sync now" always starts a fresh attempt.
+     */
     fun backupNow() {
         val request = OneTimeWorkRequestBuilder<BackupWorker>()
             .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
             .setExpedited(OutOfQuotaPolicy.RUN_AS_NON_EXPEDITED_WORK_REQUEST)
+            .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 30, TimeUnit.SECONDS)
             .build()
-        work.enqueueUniqueWork(UNIQUE_MANUAL_BACKUP, ExistingWorkPolicy.KEEP, request)
+        work.enqueueUniqueWork(UNIQUE_MANUAL_BACKUP, ExistingWorkPolicy.REPLACE, request)
     }
 
     fun observeManualBackup(): Flow<WorkInfo?> =
-        work.getWorkInfosForUniqueWorkFlow(UNIQUE_MANUAL_BACKUP).map { it.lastOrNull() }
+        work.getWorkInfosForUniqueWorkFlow(UNIQUE_MANUAL_BACKUP)
+            .map { infos -> infos.firstOrNull { !it.state.isFinished } ?: infos.lastOrNull() }
 
     private fun backupConstraints(wifiOnly: Boolean) = Constraints.Builder()
         .setRequiredNetworkType(if (wifiOnly) NetworkType.UNMETERED else NetworkType.CONNECTED)

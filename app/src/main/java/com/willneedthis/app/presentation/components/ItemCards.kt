@@ -146,7 +146,7 @@ fun ItemCard(
                     )
                 }
             }
-            full.voiceNote?.let { note ->
+            full.voiceNote?.takeIf { it.hasAudio }?.let { note ->
                 val playing = voice.key == note.id && voice.isPlaying
                 PlayPill(
                     durationMs = note.durationMs,

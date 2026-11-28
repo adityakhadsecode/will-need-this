@@ -97,6 +97,7 @@ class AskBrainUseCase @Inject constructor(
         item.aiSummary?.let { appendLine("summary: $it") }
         full.tagNames.takeIf { it.isNotEmpty() }?.let { appendLine("tags: ${it.joinToString(", ")}") }
         item.description?.let { appendLine("caption: ${it.replace('\n', ' ').take(300)}") }
+        item.mediaTranscript?.let { appendLine("said in the video: ${it.replace('\n', ' ').take(500)}") }
         item.ocrText?.let { appendLine("text in image: ${it.replace('\n', ' ').take(300)}") }
         item.fileName?.let { appendLine("file: $it") }
         item.url?.let { appendLine("link: ${it.take(120)}") }

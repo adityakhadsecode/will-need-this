@@ -8,8 +8,12 @@ import androidx.work.ForegroundInfo
 import androidx.work.WorkerParameters
 import androidx.work.workDataOf
 import com.willneedthis.app.core.notifications.Notifications
+import com.willneedthis.app.core.settings.BackupErrorKind
+import com.willneedthis.app.core.settings.SettingsRepository
 import com.willneedthis.app.core.sync.BackupManager
 import com.willneedthis.app.core.sync.DriveAuthRequiredException
+import com.willneedthis.app.core.sync.DriveRejectedException
+import com.willneedthis.app.core.sync.DriveSetupException
 import com.willneedthis.app.data.repository.ItemRepository
 import com.willneedthis.app.domain.usecase.ItemPipeline
 import dagger.assisted.Assisted
@@ -83,6 +87,7 @@ class BackupWorker @AssistedInject constructor(
     @Assisted context: Context,
     @Assisted params: WorkerParameters,
     private val backups: BackupManager,
+    private val settings: SettingsRepository,
 ) : CoroutineWorker(context, params) {
 
     override suspend fun doWork(): Result = try {
@@ -91,10 +96,30 @@ class BackupWorker @AssistedInject constructor(
     } catch (e: CancellationException) {
         throw e
     } catch (e: DriveAuthRequiredException) {
-        Result.failure(workDataOf(KEY_ERROR to (e.message ?: "Reconnect Google Drive")))
+        fail(e.message ?: "Reconnect Google Drive", BackupErrorKind.AUTH)
+    } catch (e: DriveSetupException) {
+        fail(e.message ?: "Google Drive isn't set up for this app", BackupErrorKind.SETUP)
     } catch (e: IOException) {
-        Log.w("BackupWorker", "Backup failed", e)
-        if (runAttemptCount < 3) Result.retry() else Result.failure(workDataOf(KEY_ERROR to (e.message ?: "Backup failed")))
+        // Connection trouble or a busy Drive: worth another go after a backoff.
+        Log.w(TAG, "Backup failed", e)
+        if (runAttemptCount < MAX_ATTEMPTS) {
+            Result.retry()
+        } else {
+            fail(e.message ?: "Couldn't reach Google Drive. Check your connection.", BackupErrorKind.OTHER)
+        }
+    } catch (e: Exception) {
+        // Anything else used to vanish silently; the person sees it in Settings now.
+        Log.e(TAG, "Backup failed", e)
+        val message = when (e) {
+            is DriveRejectedException -> e.message
+            else -> e.message?.let { "Backup failed: $it" }
+        } ?: "Backup failed"
+        fail(message, BackupErrorKind.OTHER)
+    }
+
+    private suspend fun fail(message: String, kind: BackupErrorKind): Result {
+        runCatching { settings.recordBackupError(message, kind) }
+        return Result.failure(workDataOf(KEY_ERROR to message, KEY_KIND to kind.name))
     }
 
     override suspend fun getForegroundInfo(): ForegroundInfo =
@@ -103,5 +128,8 @@ class BackupWorker @AssistedInject constructor(
     companion object {
         const val KEY_BYTES = "bytes"
         const val KEY_ERROR = "error"
+        const val KEY_KIND = "kind"
+        private const val TAG = "BackupWorker"
+        private const val MAX_ATTEMPTS = 3
     }
 }

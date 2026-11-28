@@ -55,8 +55,12 @@ object ItemActions {
 
     fun copyLink(context: Context, item: SavedItemEntity) {
         val text = item.url ?: item.sharedText ?: return
+        copyText(context, "Link", text)
+    }
+
+    fun copyText(context: Context, label: String, text: String) {
         val clipboard = context.getSystemService(ClipboardManager::class.java) ?: return
-        clipboard.setPrimaryClip(ClipData.newPlainText("Link", text))
+        clipboard.setPrimaryClip(ClipData.newPlainText(label, text))
     }
 
     private fun fileUri(context: Context, path: String): Uri =

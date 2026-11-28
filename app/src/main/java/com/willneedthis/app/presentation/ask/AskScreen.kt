@@ -34,6 +34,9 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -56,6 +59,7 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.willneedthis.app.R
 import com.willneedthis.app.core.audio.VoicePlayer
+import com.willneedthis.app.core.database.entities.AskConversationSummary
 import com.willneedthis.app.core.database.entities.VoiceNoteEntity
 import com.willneedthis.app.core.search.FtsQuery
 import com.willneedthis.app.domain.usecase.AskBrainUseCase
@@ -63,6 +67,8 @@ import com.willneedthis.app.presentation.common.ItemActions
 import com.willneedthis.app.presentation.common.VoiceInput
 import com.willneedthis.app.presentation.common.rememberMicAction
 import com.willneedthis.app.presentation.components.CompactItemRow
+import com.willneedthis.app.presentation.components.ConfirmDialog
+import com.willneedthis.app.presentation.components.IconCircleButton
 import com.willneedthis.app.presentation.components.InlineNotice
 import com.willneedthis.app.presentation.components.IntentBox
 import com.willneedthis.app.presentation.components.ItemText
@@ -74,8 +80,10 @@ import com.willneedthis.app.presentation.components.PrimaryButton
 import com.willneedthis.app.presentation.components.SecondaryButton
 import com.willneedthis.app.presentation.components.SpinnerLine
 import com.willneedthis.app.presentation.components.Waveform
+import com.willneedthis.app.presentation.components.WntBottomSheet
 import com.willneedthis.app.presentation.components.WntCard
 import com.willneedthis.app.presentation.components.pressable
+import com.willneedthis.app.presentation.components.rowClickable
 import com.willneedthis.app.presentation.theme.Wnt
 import com.willneedthis.app.presentation.theme.WntShapes
 import com.willneedthis.app.presentation.theme.WntType
@@ -98,6 +106,9 @@ fun AskScreen(
     val voice by vm.voice.state.collectAsStateWithLifecycle()
     val voiceMessage by vm.voiceMessage.collectAsStateWithLifecycle()
     val itemCount by vm.itemCount.collectAsStateWithLifecycle()
+    val history by vm.history.collectAsStateWithLifecycle()
+    val conversationId by vm.conversationId.collectAsStateWithLifecycle()
+    var showHistory by remember { mutableStateOf(false) }
     val listState = rememberLazyListState()
     val onMic = rememberMicAction(vm::onMic)
     val top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
@@ -129,6 +140,13 @@ fun AskScreen(
                 }
                 Text(subtitle, style = WntType.bodySmall, color = c.text2, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
+            IconCircleButton(
+                R.drawable.ic_history,
+                contentDescription = "Previous chats",
+                onClick = { showHistory = true },
+                size = 42.dp,
+                modifier = Modifier.padding(start = 12.dp),
+            )
             if (turns.isNotEmpty()) {
                 Pill(
                     "New",
@@ -137,7 +155,7 @@ fun AskScreen(
                     textStyle = WntType.chip,
                     height = 42.dp,
                     onClick = vm::newConversation,
-                    modifier = Modifier.padding(start = 12.dp),
+                    modifier = Modifier.padding(start = 8.dp),
                 )
             }
         }
@@ -214,6 +232,112 @@ fun AskScreen(
             )
             SendButton(enabled = input.isNotBlank() && !pending, busy = pending, onClick = { vm.send() })
         }
+    }
+
+    if (showHistory) {
+        HistorySheet(
+            history = history,
+            currentId = conversationId.takeIf { turns.isNotEmpty() },
+            onOpen = { id ->
+                showHistory = false
+                vm.openConversation(id)
+            },
+            onDelete = vm::deleteConversation,
+            onClearAll = {
+                showHistory = false
+                vm.clearHistory()
+            },
+            onDismiss = { showHistory = false },
+        )
+    }
+}
+
+/** Previous chats, newest first: tap to reopen one (and keep asking), or delete. */
+@Composable
+private fun HistorySheet(
+    history: List<AskConversationSummary>,
+    currentId: String?,
+    onOpen: (String) -> Unit,
+    onDelete: (String) -> Unit,
+    onClearAll: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val c = Wnt.colors
+    var confirmClear by remember { mutableStateOf(false) }
+    WntBottomSheet(onDismiss = onDismiss) {
+        Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 12.dp, top = 4.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text("Previous chats", style = WntType.title, color = c.text1, modifier = Modifier.weight(1f))
+            if (history.isNotEmpty()) {
+                Text(
+                    "Clear all",
+                    style = WntType.buttonSmall,
+                    color = c.accent,
+                    modifier = Modifier.clip(WntShapes.pill).pressable(onClick = { confirmClear = true }).padding(horizontal = 8.dp, vertical = 8.dp),
+                )
+            }
+        }
+        if (history.isEmpty()) {
+            Text(
+                "Questions you ask are kept here, so you can come back to an answer later.",
+                style = WntType.bodySmall,
+                color = c.text2,
+                modifier = Modifier.padding(horizontal = 20.dp, vertical = 16.dp),
+            )
+        }
+        LazyColumn(Modifier.fillMaxWidth().heightIn(max = 500.dp)) {
+            items(history, key = { it.conversation.id }) { summary ->
+                val conversation = summary.conversation
+                val current = conversation.id == currentId
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .rowClickable({ onOpen(conversation.id) })
+                        .heightIn(min = 64.dp)
+                        .padding(start = 20.dp, end = 12.dp, top = 8.dp, bottom = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Icon(
+                        painterResource(R.drawable.ic_ask),
+                        contentDescription = null,
+                        tint = if (current) c.accent else c.text3,
+                        modifier = Modifier.size(20.dp),
+                    )
+                    Column(Modifier.weight(1f).padding(horizontal = 14.dp)) {
+                        Text(conversation.title, style = WntType.body, color = c.text1, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                        Text(
+                            buildString {
+                                if (current) append("Open now · ")
+                                append(Formatters.relative(conversation.updatedAt))
+                                append(" · ")
+                                append(Formatters.count(summary.turnCount, "question"))
+                            },
+                            style = WntType.caption,
+                            color = if (current) c.accent else c.text3,
+                        )
+                    }
+                    IconCircleButton(
+                        R.drawable.ic_delete,
+                        contentDescription = "Delete this chat",
+                        onClick = { onDelete(conversation.id) },
+                        size = 38.dp,
+                        bordered = false,
+                        background = c.surface,
+                    )
+                }
+            }
+        }
+    }
+    if (confirmClear) {
+        ConfirmDialog(
+            title = "Delete all previous chats?",
+            text = "Your saves aren't affected, only the questions and answers.",
+            confirmLabel = "Delete all",
+            onConfirm = {
+                confirmClear = false
+                onClearAll()
+            },
+            onDismiss = { confirmClear = false },
+        )
     }
 }
 
@@ -376,7 +500,7 @@ private fun BestMatchCard(
                 height = 46.dp,
                 modifier = Modifier.weight(1f),
             )
-            full.voiceNote?.let { note ->
+            full.voiceNote?.takeIf { it.hasAudio }?.let { note ->
                 val playing = player.key == note.id && player.isPlaying
                 PlayPill(
                     durationMs = note.durationMs,

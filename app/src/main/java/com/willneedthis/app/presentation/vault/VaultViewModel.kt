@@ -11,7 +11,8 @@ import com.willneedthis.app.core.settings.SettingsRepository
 import com.willneedthis.app.core.settings.VaultLayout
 import com.willneedthis.app.data.repository.FolderRepository
 import com.willneedthis.app.data.repository.ItemRepository
-import com.willneedthis.app.domain.model.VaultFilter
+import com.willneedthis.app.domain.model.HashtagChip
+import com.willneedthis.app.domain.model.cleanHashtag
 import com.willneedthis.app.presentation.common.VoiceInput
 import com.willneedthis.app.work.WorkScheduler
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -39,8 +40,9 @@ class VaultViewModel @Inject constructor(
     val voice: VoiceInput,
 ) : ViewModel() {
 
-    private val _filter = MutableStateFlow(VaultFilter.ALL)
-    val filter: StateFlow<VaultFilter> = _filter.asStateFlow()
+    /** The hashtag picked on the row, or null for everything. */
+    private val _tag = MutableStateFlow<String?>(null)
+    val selectedTag: StateFlow<String?> = _tag.asStateFlow()
 
     private val _query = MutableStateFlow("")
     val query: StateFlow<String> = _query.asStateFlow()
@@ -50,10 +52,16 @@ class VaultViewModel @Inject constructor(
 
     /** null until the first query returns, so the screen can show skeletons instead of "empty". */
     val items: StateFlow<List<ItemWithRelations>?> =
-        combine(_filter, _query.debounce(180)) { f, q -> f to q.trim() }
-            .flatMapLatest { (f, q) -> repo.observeVault(f, q) }
+        combine(_tag, _query.debounce(180)) { tag, q -> tag to q.trim() }
+            .flatMapLatest { (tag, q) -> repo.observeVault(tag, q) }
             .combine(_newestFirst) { list, newest -> if (newest) list else list.reversed() }
             .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
+
+    /** The hashtag row under the search box: the person's own hashtags, then popular ones. */
+    val hashtags: StateFlow<List<HashtagChip>> =
+        combine(settings.settings, repo.observeTopTags(limit = POPULAR_TAGS, minCount = 1)) { s, top ->
+            HashtagChip.row(s.pinnedTags, s.hiddenTags, top.map { it.tag to it.count })
+        }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
     val total: StateFlow<Int> = repo.observeCount().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), 0)
 
@@ -67,7 +75,7 @@ class VaultViewModel @Inject constructor(
         when {
             s.driveEmail == null -> SyncBadge.LOCAL_ONLY
             work?.state == WorkInfo.State.RUNNING -> SyncBadge.SYNCING
-            work?.state == WorkInfo.State.FAILED && s.lastBackupAt == null -> SyncBadge.FAILED
+            s.lastBackupError != null -> SyncBadge.FAILED
             s.lastBackupAt != null -> SyncBadge.SYNCED
             else -> SyncBadge.NOT_SYNCED
         }
@@ -75,8 +83,22 @@ class VaultViewModel @Inject constructor(
 
     val playerState: StateFlow<VoicePlayer.State> = player.state
 
-    fun setFilter(filter: VaultFilter) {
-        _filter.value = filter
+    /** Tapping the picked hashtag again shows everything. */
+    fun selectTag(tag: String?) {
+        _tag.value = if (tag == null || _tag.value == tag) null else tag
+    }
+
+    /** Adds a hashtag to the end of the row (typed with or without "#"). */
+    fun addHashtag(raw: String) {
+        val tag = cleanHashtag(raw)
+        if (tag.isEmpty()) return
+        viewModelScope.launch { settings.pinTag(tag) }
+    }
+
+    /** Takes a hashtag off the row; its saves keep the tag. */
+    fun removeHashtag(tag: String) {
+        if (_tag.value == tag) _tag.value = null
+        viewModelScope.launch { settings.removeTag(tag) }
     }
 
     fun setQuery(text: String) {
@@ -93,7 +115,9 @@ class VaultViewModel @Inject constructor(
         }
     }
 
-    fun toggleVoiceNote(note: VoiceNoteEntity) = player.toggle(note.id, note.audioPath)
+    fun toggleVoiceNote(note: VoiceNoteEntity) {
+        if (note.hasAudio) player.toggle(note.id, note.audioPath)
+    }
 
     /** Mic in the search field: tap to start, tap again to stop and search what was said. */
     fun onMic() {
@@ -148,5 +172,9 @@ class VaultViewModel @Inject constructor(
 
     override fun onCleared() {
         voice.release()
+    }
+
+    private companion object {
+        const val POPULAR_TAGS = 20
     }
 }

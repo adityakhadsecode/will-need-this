@@ -4,8 +4,12 @@ import android.util.Log
 import com.willneedthis.app.core.ai.AiException
 import com.willneedthis.app.core.ai.AiGateway
 import com.willneedthis.app.core.ai.OrganizeInput
+import com.willneedthis.app.core.audio.AudioExtractor
+import com.willneedthis.app.core.audio.NoAudioTrackException
 import com.willneedthis.app.core.files.FileStore
+import com.willneedthis.app.core.metadata.InstagramVideoFetcher
 import com.willneedthis.app.core.metadata.MetadataFetcher
+import com.willneedthis.app.core.metadata.ReelUnavailableException
 import com.willneedthis.app.core.ocr.OcrEngine
 import com.willneedthis.app.core.settings.SettingsRepository
 import com.willneedthis.app.core.vector.VectorStore
@@ -16,6 +20,7 @@ import com.willneedthis.app.data.repository.ItemRepository
 import com.willneedthis.app.data.repository.SearchText
 import com.willneedthis.app.domain.model.AiStatus
 import com.willneedthis.app.domain.model.ItemType
+import com.willneedthis.app.domain.model.MediaTranscriptStatus
 import com.willneedthis.app.domain.model.ProcessingStep
 import com.willneedthis.app.domain.model.TranscriptStatus
 import com.willneedthis.app.work.WorkScheduler
@@ -44,6 +49,7 @@ class ItemPipeline @Inject constructor(
     private val vectors: VectorStore,
     private val settings: SettingsRepository,
     private val scheduler: WorkScheduler,
+    private val reels: InstagramVideoFetcher,
 ) {
 
     enum class Outcome { DONE, RETRY }
@@ -57,8 +63,10 @@ class ItemPipeline @Inject constructor(
                 retry = readImageText(itemId, item.mediaPath, giveUp = attempt >= MAX_ATTEMPTS) or retry
             }
             val newTranscript = transcribe(itemId)
+            val media = transcribeMedia(itemId, giveUp = attempt >= MAX_MEDIA_ATTEMPTS)
+            retry = media.retry or retry
             repo.refreshSearchText(itemId)
-            retry = organize(itemId, force = newTranscript) or retry
+            retry = organize(itemId, force = newTranscript || media.produced) or retry
             repo.refreshSearchText(itemId)
             index(itemId)
         } finally {
@@ -77,6 +85,23 @@ class ItemPipeline @Inject constructor(
             for (id in repo.itemsAwaitingTranscript()) {
                 val fresh = transcribe(id)
                 if (fresh) {
+                    repo.refreshSearchText(id)
+                    retry = organize(id, force = true) or retry
+                    repo.refreshSearchText(id)
+                }
+                repo.setStep(id, null)
+            }
+        }
+
+        // "Don't keep recordings" also applies to notes transcribed before it was switched off.
+        if (!settings.current().keepVoiceRecordings) repo.dropTranscribedRecordings()
+
+        // Reels whose audio was waiting for a speech model (or a connection).
+        if (whisper.isSupported && whisper.hasModel()) {
+            for (id in repo.idsAwaitingMediaTranscript()) {
+                val media = transcribeMedia(id, giveUp = false)
+                retry = media.retry or retry
+                if (media.produced) {
                     repo.refreshSearchText(id)
                     retry = organize(id, force = true) or retry
                     repo.refreshSearchText(id)
@@ -183,6 +208,7 @@ class ItemPipeline @Inject constructor(
         val current = settings.current()
         if (!current.autoTranscribe && !ignoreSetting) return false
         repo.setStep(itemId, ProcessingStep.TRANSCRIBING)
+        val keepAudio = current.keepVoiceRecordings
         var produced = false
         for (note in pending) {
             val updated = try {
@@ -203,8 +229,81 @@ class ItemPipeline @Inject constructor(
                 note.copy(transcriptStatus = TranscriptStatus.FAILED)
             }
             repo.updateVoiceNote(updated)
+            if (!keepAudio && updated.transcriptStatus == TranscriptStatus.DONE) repo.dropRecording(updated)
         }
         return produced
+    }
+
+    private data class MediaOutcome(val produced: Boolean = false, val retry: Boolean = false)
+
+    /**
+     * Transcribes what is said in the item's video, when that was asked for: a file the person
+     * picked, the item's own media, or the reel downloaded from Instagram. The transcript is
+     * kept on the item (shown with its notes, searchable, and read by the organizer).
+     */
+    private suspend fun transcribeMedia(itemId: String, giveUp: Boolean): MediaOutcome {
+        val item = repo.get(itemId) ?: return MediaOutcome()
+        val status = item.mediaTranscriptStatus
+        if (status != MediaTranscriptStatus.PENDING && status != MediaTranscriptStatus.NO_MODEL) return MediaOutcome()
+
+        suspend fun mark(next: MediaTranscriptStatus, text: String? = item.mediaTranscript) {
+            repo.update(itemId) { it.copy(mediaTranscriptStatus = next, mediaTranscript = text) }
+        }
+
+        if (!whisper.isSupported) {
+            mark(MediaTranscriptStatus.FAILED)
+            return MediaOutcome()
+        }
+        if (!whisper.hasModel()) {
+            mark(MediaTranscriptStatus.NO_MODEL)
+            return MediaOutcome()
+        }
+        repo.setStep(itemId, ProcessingStep.TRANSCRIBING_MEDIA)
+        val picked = files.mediaSourceFile(itemId)
+        val wav = files.mediaWavFile(itemId)
+        try {
+            val source = when {
+                picked.isFile && picked.length() > 0 -> picked
+                item.mediaPath != null && File(item.mediaPath).isFile -> File(item.mediaPath)
+                item.url != null && item.type.isInstagram -> {
+                    try {
+                        reels.download(item.url, picked)
+                    } catch (e: ReelUnavailableException) {
+                        mark(MediaTranscriptStatus.NO_MEDIA)
+                        return MediaOutcome()
+                    } catch (e: IOException) {
+                        Log.i(TAG, "Reel download failed for $itemId", e)
+                        picked.delete()
+                        if (giveUp) mark(MediaTranscriptStatus.NO_MEDIA)
+                        return MediaOutcome(retry = !giveUp)
+                    }
+                    picked
+                }
+                else -> {
+                    mark(MediaTranscriptStatus.NO_MEDIA)
+                    return MediaOutcome()
+                }
+            }
+            AudioExtractor.toWhisperWav(source, wav, MAX_MEDIA_MS)
+            val transcript = whisper.transcribe(wav, settings.current().whisperLanguage)
+            val text = transcript.text.trim()
+            mark(if (text.isEmpty()) MediaTranscriptStatus.EMPTY else MediaTranscriptStatus.DONE, text.ifEmpty { null })
+            picked.delete()
+            return MediaOutcome(produced = text.isNotEmpty())
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: NoWhisperModelException) {
+            mark(MediaTranscriptStatus.NO_MODEL)
+        } catch (e: NoAudioTrackException) {
+            mark(MediaTranscriptStatus.EMPTY, null)
+            picked.delete()
+        } catch (e: Exception) {
+            Log.w(TAG, "Media transcription failed for $itemId", e)
+            mark(MediaTranscriptStatus.FAILED)
+        } finally {
+            wav.delete()
+        }
+        return MediaOutcome()
     }
 
     /** Returns true when the failure is transient and worth retrying. */
@@ -230,7 +329,9 @@ class ItemPipeline @Inject constructor(
             sharedText = item.sharedText,
             userNote = item.userNote,
             voiceTranscript = full.voiceNotes.mapNotNull { it.transcript }.joinToString(" ").ifEmpty { null },
+            mediaTranscript = item.mediaTranscript,
             existingFolders = folderList.map { it.name },
+            preferredTags = settings.current().pinnedTags,
             lockedFolder = if (item.folderLocked) full.folder?.name else null,
             now = ZonedDateTime.now(),
         )
@@ -320,5 +421,8 @@ class ItemPipeline @Inject constructor(
         const val MAX_TAGS = 10
         const val EMBED_BATCH = 32
         const val AI_SPACING_MS = 400L
+        const val MAX_MEDIA_ATTEMPTS = 3
+        /** Reels run up to a few minutes; anything longer is transcribed from the start. */
+        const val MAX_MEDIA_MS = 10L * 60 * 1000
     }
 }

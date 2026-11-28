@@ -123,7 +123,9 @@ Users rarely remember exact file names or URL slugs. Instead, they remember **co
   - **OpenAI:** GPT-4o-mini, GPT-4o.
   - **Anthropic Claude:** Claude 3.5 Haiku, Claude 3.5 Sonnet.
   - **Groq:** Llama 3.3 70B, Mixtral (sub-second ultra-low latency).
-  - **OpenAI-Compatible Custom Endpoint:** Ollama, LocalAI, vLLM, DeepSeek, OpenRouter.
+  - **Ollama (local):** models served from your own computer on the same network.
+  - **Custom endpoint:** any API that speaks the OpenAI or Anthropic format (OpenRouter, DeepSeek, Together, LM Studio, vLLM, LiteLLM and others). You enter a base URL (a full request URL pasted from the provider's docs is trimmed to its root), the API style, an optional name and the key.
+- **Live model lists:** once a key is entered the app checks it and fetches the provider's models, then picks a sensible default. The model picker lists everything the provider offers, with search for long lists, and accepts a typed model id.
 - **Security:** API keys stored securely in **Android KeyStore** via `EncryptedSharedPreferences`. Never transmitted to third-party intermediate servers.
 
 ### 2.5 Local Whisper.cpp Speech-to-Text Engine
@@ -135,6 +137,8 @@ Users rarely remember exact file names or URL slugs. Instead, they remember **co
   - Base recommendation: `ggml-tiny.bin` (~75 MB) or `ggml-base.bin` (~140 MB).
   - Downloadable on first launch or bundled in asset packs.
   - Highly optimized for ARM NEON and Android Vulkan/NPU acceleration.
+- **Reel audio:** when an Instagram Reel is shared, the capture sheet offers "Transcribe what's said in the reel". The video is fetched in the background, its audio is decoded and resampled to 16 kHz on the phone, and whisper.cpp transcribes it. The transcript is stored with the reel: it's searchable, the AI reads it when filing, and "Save as a note" keeps it as a note of its own. Private or removed reels can be transcribed from a downloaded copy ("Choose the video").
+- **Keep voice recordings (setting):** on by default. Turned off, a voice note's audio is deleted once it has been transcribed and only the text is kept, including for notes recorded earlier.
 
 ### 2.6 Google Drive Cloud Backup & Synchronization
 - Seamless backup of:
@@ -143,6 +147,7 @@ Users rarely remember exact file names or URL slugs. Instead, they remember **co
   - Cached media thumbnails.
 - Supports scheduled background sync (Wi-Fi only + Charging option).
 - Restorable to any new Android phone with Google Sign-In.
+- Needs a one-time Google Cloud registration (Drive API, consent screen, Android OAuth client). See [SETUP.md](SETUP.md). Failures are kept and shown in Settings with the reason and a fix action. Network errors and rate limits are retried, and an expired token is refreshed once automatically.
 
 ---
 
@@ -204,7 +209,7 @@ All UI/UX design and screen implementation for **Will Need This** follows the in
 #### Screen 2: Vault — Home Library Feed
 - **Top Bar:** App title (`Will Need This`), subtle Google Drive Sync status pill (`Synced`), and layout toggle.
 - **Hero Search Bar:** Pill search bar (*"Search notes, reels, transcripts..."*) with instant voice search trigger.
-- **Filter Chips Bar:** `All`, `Instagram`, `YouTube`, `Audio`, `Screenshots`, `Files`.
+- **Hashtag Row:** your own hashtags first, then the most used ones (`#recipes · 12`). Tap one to filter the feed, tap it again to clear. "Edit" adds or removes hashtags, and long-pressing one opens its page or removes it from the row.
 - **Feed Layout:** Clean, scannable vertical feed / optional 2-column grid:
   - **Item Card Elements:**
     - High-quality thumbnail (`12dp` radius) with source/duration badge (`Reel 0:34`, `OCR`).
@@ -222,6 +227,7 @@ All UI/UX design and screen implementation for **Will Need This** follows the in
   - AI provides a concise synthesized response:  
     *"You saved 2 reels related to desk lighting. Here is the one where you mentioned recreating the style for your desk tour video:"*
   - Embedded interactive cards directly in the chat bubble for instant playback or opening.
+- **Previous Chats:** every conversation is saved on the phone. The history button lists them (newest first, with question counts) so you can reopen, delete or clear them. "New" starts a fresh conversation.
 
 #### Screen 4: Item Detail & Deep Dive Screen
 - **Full Media Viewer:** Integrated ExoPlayer for saved videos/audios, image zoom viewer for screenshots.
@@ -232,6 +238,7 @@ All UI/UX design and screen implementation for **Will Need This** follows the in
   - Action items extracted from your note.
   - Folder & Tag re-assignment dropdown.
   - Re-generate AI summary button.
+- **Said in the Reel (Instagram Reels):** transcribe the reel's audio on demand, then copy the transcript or "Save as a note". If Instagram won't serve the video, you can choose a downloaded copy instead.
 
 #### Screen 5: Folders & Knowledge Clusters
 - **Folder Views:** Grid of custom and AI-generated folders.
@@ -239,12 +246,13 @@ All UI/UX design and screen implementation for **Will Need This** follows the in
 - **Smart Clusters:** AI-grouped topics based on semantic clustering (e.g., *"Photography Tips"*, *"Side Hustles"*, *"Workout Routines"*).
 
 #### Screen 6: Settings & BYOK Hub
-- **AI Provider Selector:** Radio selection (Google Gemini, OpenAI, Claude, Groq, Custom).
+- **AI Provider Selector:** dropdown menu (Google Gemini, OpenAI, Anthropic, Groq, Ollama, Custom endpoint), with each provider's status (in use, connected, not set up).
 - **API Key Management:** Secure key input field with visibility toggle and "Test Connection" button.
 - **Model Selectors:** Dropdown for Reasoning LLM and Embedding Model.
 - **Whisper.cpp Manager:**
   - Model status: `Tiny (Installed - 75 MB)` | `Base (Available - 142 MB)`.
   - Download / Delete buttons.
+  - Toggle: "Keep voice recordings". When off, audio is deleted once transcribed.
 - **Cloud Sync:**
   - Google Drive Connect button.
   - Last synced timestamp, "Backup Now", "Restore from Drive".

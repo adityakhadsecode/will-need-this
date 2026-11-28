@@ -1,5 +1,6 @@
 package com.willneedthis.app.presentation.detail
 
+import android.net.Uri
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
@@ -9,10 +10,12 @@ import com.willneedthis.app.core.audio.VoicePlayer
 import com.willneedthis.app.core.database.entities.FolderEntity
 import com.willneedthis.app.core.database.entities.ItemWithRelations
 import com.willneedthis.app.core.database.entities.VoiceNoteEntity
+import com.willneedthis.app.core.files.FileStore
 import com.willneedthis.app.data.repository.FolderRepository
 import com.willneedthis.app.data.repository.ItemRepository
 import com.willneedthis.app.di.ApplicationScope
 import com.willneedthis.app.domain.model.AiStatus
+import com.willneedthis.app.domain.model.MediaTranscriptStatus
 import com.willneedthis.app.domain.model.TranscriptStatus
 import com.willneedthis.app.domain.usecase.CapturedVoice
 import com.willneedthis.app.domain.usecase.ItemPipeline
@@ -21,6 +24,7 @@ import com.willneedthis.app.presentation.common.VoiceInput
 import com.willneedthis.app.presentation.navigation.ItemRoute
 import com.willneedthis.app.work.WorkScheduler
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -40,6 +44,7 @@ class ItemDetailViewModel @Inject constructor(
     private val scheduler: WorkScheduler,
     private val saveCapture: SaveCaptureUseCase,
     private val player: VoicePlayer,
+    private val files: FileStore,
     @ApplicationScope private val appScope: CoroutineScope,
     ai: AiGateway,
     val voice: VoiceInput,
@@ -78,9 +83,63 @@ class ItemDetailViewModel @Inject constructor(
     private val _transcribing = MutableStateFlow(false)
     val transcribing: StateFlow<Boolean> = _transcribing.asStateFlow()
 
-    fun togglePlay(note: VoiceNoteEntity) = player.toggle(note.id, note.audioPath)
+    fun togglePlay(note: VoiceNoteEntity) {
+        if (note.hasAudio) player.toggle(note.id, note.audioPath)
+    }
 
-    fun seek(note: VoiceNoteEntity, fraction: Float) = player.seekTo(note.id, note.audioPath, fraction)
+    fun seek(note: VoiceNoteEntity, fraction: Float) {
+        if (note.hasAudio) player.seekTo(note.id, note.audioPath, fraction)
+    }
+
+    /**
+     * Transcribes what's said in the reel, in the background: the video is fetched from
+     * Instagram (or [transcribeReelFrom] a file the person picks when that fails).
+     */
+    fun transcribeReel() {
+        appScope.launch {
+            repo.update(itemId) { it.copy(mediaTranscriptStatus = MediaTranscriptStatus.PENDING) }
+            scheduler.process(itemId, rerun = true)
+        }
+    }
+
+    /** Uses a video file the person picked (e.g. a downloaded copy of a private reel). */
+    fun transcribeReelFrom(uri: Uri) {
+        appScope.launch {
+            try {
+                files.copyUriTo(uri, files.mediaSourceFile(itemId))
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                _message.value = "Couldn't read that file"
+                return@launch
+            }
+            repo.update(itemId) { it.copy(mediaTranscriptStatus = MediaTranscriptStatus.PENDING) }
+            scheduler.process(itemId, rerun = true)
+        }
+    }
+
+    /** Keeps what was said in the reel as a note of its own, filed with the reel. */
+    fun saveReelTranscriptAsNote() {
+        val full = item ?: return
+        val transcript = full.item.mediaTranscript?.takeIf { it.isNotBlank() } ?: return
+        appScope.launch {
+            val source = full.item.title?.takeIf { it.isNotBlank() } ?: full.item.author?.let { "Reel by $it" } ?: "an Instagram reel"
+            val text = buildString {
+                append(transcript.trim())
+                full.item.url?.let { append("\n\nFrom: ").append(it) }
+            }
+            saveCapture.saveNote(title = "Said in $source".take(120), text = text, folderId = full.item.folderId)
+            _message.value = "Saved as a note"
+        }
+    }
+
+    /** One-off feedback for the screen. */
+    private val _message = MutableStateFlow<String?>(null)
+    val message: StateFlow<String?> = _message.asStateFlow()
+
+    fun dismissMessage() {
+        _message.value = null
+    }
 
     fun moveToFolder(folder: FolderEntity?) {
         viewModelScope.launch { repo.moveToFolder(itemId, folder?.id, locked = folder != null) }

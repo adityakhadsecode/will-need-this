@@ -23,6 +23,9 @@ import java.util.concurrent.TimeUnit
 import javax.inject.Inject
 import javax.inject.Singleton
 
+/** Drive refused a request in a way retrying won't fix (storage full, request not allowed). */
+class DriveRejectedException(val code: Int, message: String) : Exception(message)
+
 /** Minimal Drive REST v3 client for one backup file in appDataFolder. */
 @Singleton
 class DriveClient @Inject constructor(baseClient: OkHttpClient, private val json: Json) {
@@ -56,8 +59,20 @@ class DriveClient @Inject constructor(baseClient: OkHttpClient, private val json
         return first.toDriveFile()
     }
 
-    /** Resumable upload (create or replace), streamed from disk. */
+    /** Resumable upload (create, or replace [existingId]), streamed from disk. */
     suspend fun upload(token: String, file: File, existingId: String?): DriveFile {
+        if (existingId != null) {
+            try {
+                return resumableUpload(token, file, existingId)
+            } catch (e: DriveRejectedException) {
+                // The old backup was deleted from Drive in the meantime: make a new one.
+                if (e.code != 404) throw e
+            }
+        }
+        return resumableUpload(token, file, null)
+    }
+
+    private suspend fun resumableUpload(token: String, file: File, existingId: String?): DriveFile {
         val metadata = if (existingId == null) {
             """{"name":"$BACKUP_NAME","parents":["appDataFolder"]}"""
         } else {
@@ -94,19 +109,19 @@ class DriveClient @Inject constructor(baseClient: OkHttpClient, private val json
 
     private suspend fun call(request: Request): Response {
         val response = http.newCall(request).await()
-        if (response.code == 401 || response.code == 403) {
-            response.close()
-            throw DriveAuthRequiredException()
+        if (response.isSuccessful) return response
+        val body = withContext(Dispatchers.IO) {
+            response.use { r -> runCatching { r.body?.string() }.getOrNull().orEmpty() }
         }
-        if (!response.isSuccessful) {
-            val detail = withContext(Dispatchers.IO) { response.use { it.body?.string()?.take(300) } }
-            throw IOException("Drive error ${response.code}: $detail")
-        }
-        return response
+        throw errorFor(response.code, body)
     }
 
     private suspend fun Response.jsonBody(): JsonObject = withContext(Dispatchers.IO) {
-        use { r -> json.parseToJsonElement(r.body?.string().orEmpty()) as JsonObject }
+        use { r ->
+            val text = r.body?.string().orEmpty()
+            runCatching { json.parseToJsonElement(text) as JsonObject }
+                .getOrElse { throw IOException("Google Drive sent an unexpected reply") }
+        }
     }
 
     private fun Request.Builder.authorized(token: String) = header("Authorization", "Bearer $token")
@@ -119,11 +134,60 @@ class DriveClient @Inject constructor(baseClient: OkHttpClient, private val json
         return DriveFile(id, size, modified)
     }
 
-    private companion object {
-        const val API = "https://www.googleapis.com/drive/v3"
-        const val UPLOAD = "https://www.googleapis.com/upload/drive/v3"
-        const val BACKUP_NAME = "will-need-this-backup.zip"
-        val JSON_MEDIA = "application/json; charset=UTF-8".toMediaType()
-        val ZIP_MEDIA = "application/zip".toMediaType()
+    companion object {
+        private const val API = "https://www.googleapis.com/drive/v3"
+        private const val UPLOAD = "https://www.googleapis.com/upload/drive/v3"
+        private const val BACKUP_NAME = "will-need-this-backup.zip"
+        private val JSON_MEDIA = "application/json; charset=UTF-8".toMediaType()
+        private val ZIP_MEDIA = "application/zip".toMediaType()
+
+        /**
+         * Turns a Drive error reply into something the person can act on. A 403 means very
+         * different things: the Drive API being off in the Cloud project (setup), a full
+         * Drive (their storage), rate limits (try later) or a missing permission (reconnect).
+         *
+         * Returns an [IOException] for errors worth retrying, [DriveTokenRejectedException]
+         * for a stale token, [DriveAuthRequiredException], [DriveSetupException] or
+         * [DriveRejectedException] otherwise.
+         */
+        internal fun errorFor(code: Int, body: String): Exception {
+            val error = runCatching { (Json.parseToJsonElement(body) as? JsonObject)?.get("error") }.getOrNull()
+            val reasons = mutableSetOf<String>()
+            var message: String? = null
+            when (error) {
+                is JsonObject -> {
+                    message = (error["message"] as? JsonPrimitive)?.contentOrNull
+                    (error["status"] as? JsonPrimitive)?.contentOrNull?.let(reasons::add)
+                    listOf("errors", "details").forEach { key ->
+                        (error[key] as? JsonArray)?.forEach { entry ->
+                            ((entry as? JsonObject)?.get("reason") as? JsonPrimitive)?.contentOrNull?.let(reasons::add)
+                        }
+                    }
+                }
+                is JsonPrimitive -> error.contentOrNull?.let(reasons::add) // OAuth style: {"error":"invalid_token"}
+                else -> Unit
+            }
+            fun has(vararg names: String) = names.any { name -> reasons.any { it.equals(name, ignoreCase = true) } }
+            val detail = message?.takeIf { it.isNotBlank() }?.let { ": ${it.take(200)}" }.orEmpty()
+
+            return when {
+                code == 401 -> DriveTokenRejectedException()
+                has("accessNotConfigured", "SERVICE_DISABLED") -> DriveSetupException(
+                    "The Google Drive API is turned off in this app's Google Cloud project. Enable it, wait a minute, then try again.",
+                )
+                has("storageQuotaExceeded") -> DriveRejectedException(
+                    code,
+                    "Your Google Drive is full. Free up space or add storage, then back up again.",
+                )
+                code == 429 || code >= 500 ||
+                    has("userRateLimitExceeded", "rateLimitExceeded", "RATE_LIMIT_EXCEEDED", "dailyLimitExceeded", "quotaExceeded", "backendError") ->
+                    IOException("Google Drive is busy right now ($code). The backup will try again.")
+                has("insufficientPermissions", "ACCESS_TOKEN_SCOPE_INSUFFICIENT", "insufficientScopes") ->
+                    DriveAuthRequiredException("Drive access wasn't allowed. Reconnect Google Drive and allow it.")
+                has("domainPolicy") -> DriveRejectedException(code, "Your organization doesn't allow apps to use Google Drive on this account.")
+                code == 408 -> IOException("Google Drive took too long to answer. The backup will try again.")
+                else -> DriveRejectedException(code, "Google Drive refused the request ($code)$detail")
+            }
+        }
     }
 }

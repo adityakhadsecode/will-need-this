@@ -131,6 +131,7 @@ fun AppRoot(openItemId: String?, onItemOpened: () -> Unit, openSettings: Boolean
                     VaultScreen(
                         onOpenItem = { nav.navigate(ItemRoute(it)) },
                         onOpenSettings = { nav.selectTab(Tab.SETTINGS) },
+                        onOpenTag = { nav.navigate(CollectionRoute(CollectionRoute.TAG, it)) },
                     )
                 }
                 composable<AskRoute> {

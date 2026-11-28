@@ -29,7 +29,11 @@ data class OrganizeInput(
     val sharedText: String? = null,
     val userNote: String? = null,
     val voiceTranscript: String? = null,
+    /** What is said in the saved video itself (not the person's instructions). */
+    val mediaTranscript: String? = null,
     val existingFolders: List<String> = emptyList(),
+    /** Hashtags the person keeps on their Vault; preferred when they fit. */
+    val preferredTags: List<String> = emptyList(),
     /** Set when the person picked the folder themselves; the AI must not move the item. */
     val lockedFolder: String? = null,
     val now: ZonedDateTime = ZonedDateTime.now(),
@@ -97,6 +101,9 @@ internal object Prompts {
         input.lockedFolder?.let {
             appendLine("The person already chose the folder \"$it\". Return it unchanged as the folder.")
         }
+        if (input.preferredTags.isNotEmpty()) {
+            appendLine("Hashtags the person follows (use any that fit the item, never force one): " + input.preferredTags.take(30).joinToString(", "))
+        }
         appendLine()
         appendLine("Saved item")
         appendLine("type: ${input.type.label}")
@@ -110,6 +117,7 @@ internal object Prompts {
         field("text found in the image", input.ocrText, 1_500)
         field("person's typed note", input.userNote, 1_000)
         field("person's voice note (transcribed)", input.voiceTranscript, 2_000)
+        field("what is said in the video (transcribed audio, not the person's words)", input.mediaTranscript, 2_000)
     }
 
     fun parseOrganize(obj: JsonObject, input: OrganizeInput, model: String): OrganizeResult {

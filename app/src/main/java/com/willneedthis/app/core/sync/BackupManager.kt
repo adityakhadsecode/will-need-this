@@ -47,11 +47,14 @@ class BackupManager @Inject constructor(
     data class DriveBackupInfo(val sizeBytes: Long?, val modifiedAt: Long?)
 
     suspend fun backupToDrive(): Long = lock.withLock {
-        val token = auth.silentToken()
+        // Fails fast (no archive built) when Drive needs reconnecting.
+        auth.silentToken()
         val archive = createArchive()
         try {
-            val existing = drive.findBackup(token)
-            val uploaded = drive.upload(token, archive, existing?.id)
+            val uploaded = withToken { token ->
+                val existing = drive.findBackup(token)
+                drive.upload(token, archive, existing?.id)
+            }
             val size = uploaded.sizeBytes ?: archive.length()
             settings.recordBackup(System.currentTimeMillis(), size)
             size
@@ -60,21 +63,37 @@ class BackupManager @Inject constructor(
         }
     }
 
-    suspend fun driveBackupInfo(): DriveBackupInfo? {
-        val token = auth.silentToken()
-        return drive.findBackup(token)?.let { DriveBackupInfo(it.sizeBytes, it.modifiedAt) }
+    /** The backup in Drive, if any. [token] skips fetching one (right after connecting). */
+    suspend fun driveBackupInfo(token: String? = null): DriveBackupInfo? {
+        val file = if (token != null) drive.findBackup(token) else withToken { drive.findBackup(it) }
+        return file?.let { DriveBackupInfo(it.sizeBytes, it.modifiedAt) }
     }
 
     /** Replaces local data with the Drive backup. The app must restart afterwards. */
     suspend fun restoreFromDrive() = lock.withLock {
-        val token = auth.silentToken()
-        val remote = drive.findBackup(token) ?: throw IOException("There's no backup in this Google account yet")
         val zip = File(context.cacheDir, "restore/download.zip")
         try {
-            drive.download(token, remote.id, zip)
+            withToken { token ->
+                val remote = drive.findBackup(token) ?: throw IOException("There's no backup in this Google account yet")
+                drive.download(token, remote.id, zip)
+            }
             restoreArchive(zip)
         } finally {
             zip.delete()
+        }
+    }
+
+    /**
+     * Runs [block] with a Drive token. Google can reject a cached token (expired early or
+     * revoked); that one is dropped and [block] runs once more with a fresh token.
+     */
+    private suspend fun <T> withToken(block: suspend (String) -> T): T {
+        val token = auth.silentToken()
+        return try {
+            block(token)
+        } catch (e: DriveTokenRejectedException) {
+            auth.clearToken(token)
+            block(auth.silentToken())
         }
     }
 

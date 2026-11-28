@@ -23,11 +23,36 @@ class DomainModelsTest {
     }
 
     @Test
-    fun `VaultFilter maps overlapping platform and media groups`() {
-        assertTrue(VaultFilter.REELS.types!!.contains(ItemType.INSTAGRAM_REEL))
-        assertTrue(VaultFilter.REELS.types!!.contains(ItemType.YOUTUBE_SHORT))
-        assertTrue(VaultFilter.YOUTUBE.types!!.contains(ItemType.YOUTUBE_SHORT))
-        assertEquals(ItemType.entries.size, VaultFilter.ALL.typeNames.size)
+    fun `HashtagChip row puts the person's hashtags first and skips removed ones`() {
+        val row = HashtagChip.row(
+            pinned = listOf("recipes", "travel"),
+            hidden = setOf("random"),
+            popular = listOf("ideas" to 9, "random" to 7, "recipes" to 4, "gear" to 2),
+        )
+        assertEquals(
+            listOf(
+                HashtagChip("recipes", 4, pinned = true),
+                HashtagChip("travel", 0, pinned = true),
+                HashtagChip("ideas", 9, pinned = false),
+                HashtagChip("gear", 2, pinned = false),
+            ),
+            row,
+        )
+        assertEquals(emptyList<HashtagChip>(), HashtagChip.row(emptyList(), emptySet(), emptyList()))
+    }
+
+    @Test
+    fun `cleanHashtag strips the hash, extra spaces and case`() {
+        assertEquals("home workouts", cleanHashtag("  #Home   Workouts "))
+        assertEquals("", cleanHashtag(" # "))
+        assertEquals(32, cleanHashtag("x".repeat(50)).length)
+    }
+
+    @Test
+    fun `VoiceNoteEntity knows when its recording was deleted`() {
+        val note = VoiceNoteEntity(id = "v1", itemId = "i1", audioPath = "/data/v.wav", durationMs = 1L, waveform = "", createdAt = 1L)
+        assertTrue(note.hasAudio)
+        assertFalse(note.copy(audioPath = "").hasAudio)
     }
 
     @Test
