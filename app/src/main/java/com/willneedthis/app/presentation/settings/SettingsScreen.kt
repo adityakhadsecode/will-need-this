@@ -1,0 +1,975 @@
+package com.willneedthis.app.presentation.settings
+
+import android.content.Intent
+import android.net.Uri
+import android.widget.Toast
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.IntentSenderRequest
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.annotation.DrawableRes
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.DialogProperties
+import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.work.WorkInfo
+import com.willneedthis.app.BuildConfig
+import com.willneedthis.app.R
+import com.willneedthis.app.core.ai.ProviderCatalog
+import com.willneedthis.app.core.ai.ProviderId
+import com.willneedthis.app.core.settings.AppSettings
+import com.willneedthis.app.core.settings.ThemeMode
+import com.willneedthis.app.core.whisper.WhisperModelManager
+import com.willneedthis.app.presentation.common.bleedHorizontally
+import com.willneedthis.app.presentation.components.ConfirmDialog
+import com.willneedthis.app.presentation.components.IconCircleButton
+import com.willneedthis.app.presentation.components.InlineNotice
+import com.willneedthis.app.presentation.components.InnerTextField
+import com.willneedthis.app.presentation.components.Pill
+import com.willneedthis.app.presentation.components.PillStyle
+import com.willneedthis.app.presentation.components.PrimaryButton
+import com.willneedthis.app.presentation.components.SecondaryButton
+import com.willneedthis.app.presentation.components.SectionLabel
+import com.willneedthis.app.presentation.components.SheetActionRow
+import com.willneedthis.app.presentation.components.SpinnerLine
+import com.willneedthis.app.presentation.components.TextEntryDialog
+import com.willneedthis.app.presentation.components.ValueRow
+import com.willneedthis.app.presentation.components.WntBottomSheet
+import com.willneedthis.app.presentation.components.WntCard
+import com.willneedthis.app.presentation.components.WntDivider
+import com.willneedthis.app.presentation.components.WntSwitch
+import com.willneedthis.app.presentation.components.pressable
+import com.willneedthis.app.presentation.components.rowClickable
+import com.willneedthis.app.presentation.theme.Wnt
+import com.willneedthis.app.presentation.theme.WntShapes
+import com.willneedthis.app.presentation.theme.WntType
+import com.willneedthis.app.presentation.util.Formatters
+import java.time.LocalDate
+
+private val LANGUAGES = listOf(
+    "auto" to "Auto-detect",
+    "en" to "English",
+    "hi" to "Hindi",
+    "mr" to "Marathi",
+    "bn" to "Bengali",
+    "ta" to "Tamil",
+    "te" to "Telugu",
+    "gu" to "Gujarati",
+    "ur" to "Urdu",
+    "es" to "Spanish",
+    "fr" to "French",
+    "de" to "German",
+    "pt" to "Portuguese",
+    "it" to "Italian",
+    "ru" to "Russian",
+    "ar" to "Arabic",
+    "ja" to "Japanese",
+    "ko" to "Korean",
+    "zh" to "Chinese",
+)
+
+@Composable
+fun SettingsScreen(vm: SettingsViewModel = hiltViewModel()) {
+    val c = Wnt.colors
+    val context = LocalContext.current
+    val settings by vm.settings.collectAsStateWithLifecycle()
+    val message by vm.message.collectAsStateWithLifecycle()
+    val restoring by vm.restoring.collectAsStateWithLifecycle()
+    val restartRequired by vm.restartRequired.collectAsStateWithLifecycle()
+    val offerRestore by vm.offerRestore.collectAsStateWithLifecycle()
+    val top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
+
+    LaunchedEffect(message) {
+        message?.let {
+            Toast.makeText(context, it, Toast.LENGTH_LONG).show()
+            vm.dismissMessage()
+        }
+    }
+
+    val s = settings
+    Column(
+        Modifier
+            .fillMaxSize()
+            .background(c.bg)
+            .imePadding()
+            .verticalScroll(rememberScrollState())
+            .padding(start = 16.dp, end = 16.dp, top = top + 10.dp, bottom = 28.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        Text("Settings", style = WntType.display, color = c.text1)
+        if (s == null) return@Column
+
+        SectionLabel("AI provider · Bring your own key", modifier = Modifier.padding(top = 10.dp))
+        ProviderCard(vm, s)
+
+        SectionLabel("On-device speech · whisper.cpp", modifier = Modifier.padding(top = 14.dp))
+        SpeechCard(vm, s)
+
+        SectionLabel("Cloud backup · Google Drive", modifier = Modifier.padding(top = 14.dp))
+        DriveCard(vm, s)
+
+        Spacer(Modifier.height(6.dp))
+        ThemeCard(vm, s)
+
+        SectionLabel("Your data", modifier = Modifier.padding(top = 14.dp))
+        DataCard(vm)
+
+        Text(
+            "Will Need This ${BuildConfig.VERSION_NAME}\nYour saves stay on this phone unless you back them up. AI requests go straight from this phone to the provider you choose, with your own key.",
+            style = WntType.caption,
+            color = c.text3,
+            textAlign = TextAlign.Center,
+            modifier = Modifier.fillMaxWidth().padding(top = 18.dp),
+        )
+    }
+
+    offerRestore?.let { info ->
+        ConfirmDialog(
+            title = "Restore your backup?",
+            text = buildString {
+                append("This Google account has a backup")
+                info.modifiedAt?.let { append(" from ${Formatters.dayAndTime(it)}") }
+                info.sizeBytes?.let { append(" (${Formatters.bytes(it)})") }
+                append(". Restore it to this phone? The app restarts afterwards.")
+            },
+            confirmLabel = "Restore",
+            destructive = false,
+            onConfirm = vm::restoreFromDrive,
+            onDismiss = vm::dismissRestoreOffer,
+        )
+    }
+
+    if (restoring) {
+        AlertDialog(
+            onDismissRequest = {},
+            properties = DialogProperties(dismissOnBackPress = false, dismissOnClickOutside = false),
+            containerColor = c.surface,
+            title = { Text("Restoring…", style = WntType.title, color = c.text1) },
+            text = { SpinnerLine("Replacing this phone's saves with your backup") },
+            confirmButton = {},
+        )
+    }
+
+    if (restartRequired) {
+        AlertDialog(
+            onDismissRequest = {},
+            properties = DialogProperties(dismissOnBackPress = false, dismissOnClickOutside = false),
+            containerColor = c.surface,
+            title = { Text("Restore complete", style = WntType.title, color = c.text1) },
+            text = { Text("Restart to load your restored saves.", style = WntType.body, color = c.text2) },
+            confirmButton = { TextButton(onClick = vm::restartApp) { Text("Restart now", color = c.accent) } },
+        )
+    }
+}
+
+// ---- AI provider --------------------------------------------------------------------------
+
+@Composable
+private fun ProviderCard(vm: SettingsViewModel, s: AppSettings) {
+    val c = Wnt.colors
+    val context = LocalContext.current
+    val keyState by vm.keyState.collectAsStateWithLifecycle()
+    val verifying by vm.verifying.collectAsStateWithLifecycle()
+    val keyError by vm.keyError.collectAsStateWithLifecycle()
+    val embeddingTarget by vm.embeddingTarget.collectAsStateWithLifecycle()
+    val state = keyState ?: return
+    val provider = state.provider
+
+    var editing by remember(provider) { mutableStateOf(false) }
+    var keyInput by remember(provider) { mutableStateOf("") }
+    var reveal by remember(provider) { mutableStateOf(false) }
+    var baseUrl by remember(provider, s.customBaseUrl) { mutableStateOf(s.customBaseUrl) }
+    var modelSheet by remember { mutableStateOf(false) }
+    var embeddingSheet by remember { mutableStateOf(false) }
+    var confirmRemove by remember { mutableStateOf(false) }
+
+    WntCard(contentPadding = PaddingValues(14.dp)) {
+        // Scrolls to the card's edges; the chip peeking out at the end shows there are more.
+        Row(
+            Modifier
+                .bleedHorizontally(14.dp)
+                .horizontalScroll(rememberScrollState())
+                .padding(horizontal = 14.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            ProviderId.entries.forEach { option ->
+                ProviderChip(option.label, selected = option == provider, onClick = { vm.selectProvider(option) })
+            }
+        }
+        Text(provider.blurb, style = WntType.caption, color = c.text3, modifier = Modifier.padding(top = 10.dp, start = 2.dp))
+
+        if (!state.active && state.activeProvider != null && !state.ready) {
+            InlineNotice(
+                "${state.activeProvider.label} stays in use until ${provider.label} is verified.",
+                accent = false,
+                modifier = Modifier.padding(top = 12.dp),
+            )
+        }
+
+        if (provider == ProviderId.CUSTOM) {
+            Text("Server address", style = WntType.caption, color = c.text3, modifier = Modifier.padding(top = 14.dp, start = 2.dp, bottom = 6.dp))
+            InnerTextField(
+                value = baseUrl,
+                onValueChange = { baseUrl = it },
+                placeholder = ProviderCatalog.DEFAULT_CUSTOM_BASE_URL,
+                singleLine = true,
+                mono = true,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Done, autoCorrectEnabled = false),
+            )
+        }
+
+        val saved = state.savedKey
+        Column(Modifier.padding(top = 14.dp)) {
+            if (saved != null && !editing) {
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .clip(WntShapes.inner)
+                        .background(c.surface2)
+                        .border(1.dp, c.border, WntShapes.inner)
+                        .padding(start = 14.dp, end = 8.dp, top = 10.dp, bottom = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(Modifier.weight(1f)) {
+                        Text("API key (encrypted in Android Keystore)", style = WntType.caption, color = c.text3, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(
+                            if (reveal) saved else maskKey(saved),
+                            style = WntType.mono.copy(fontSize = WntType.body.fontSize),
+                            color = c.text1,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                    IconCircleButton(
+                        if (reveal) R.drawable.ic_visibility_off else R.drawable.ic_visibility,
+                        contentDescription = if (reveal) "Hide key" else "Show key",
+                        onClick = { reveal = !reveal },
+                        size = 38.dp,
+                        bordered = false,
+                        background = c.surface2,
+                    )
+                    when {
+                        state.verified && state.active -> Pill("Connected", icon = R.drawable.ic_check, style = PillStyle.Success, textStyle = WntType.chip, height = 34.dp)
+                        state.verified -> Pill("Saved", style = PillStyle.Neutral, textStyle = WntType.chip, height = 34.dp)
+                        else -> Pill("Not verified", style = PillStyle.Accent, textStyle = WntType.chip, height = 34.dp)
+                    }
+                }
+                Row(Modifier.padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (!state.verified || !state.active) {
+                        Pill(
+                            if (state.verified) "Use ${provider.label}" else "Verify",
+                            style = PillStyle.AccentSolid,
+                            textStyle = WntType.chip,
+                            height = 36.dp,
+                            onClick = { vm.verifyAndSave(provider, "", baseUrl) },
+                        )
+                    }
+                    Pill("Replace key", style = PillStyle.Outline, textStyle = WntType.chip, height = 36.dp, onClick = { editing = true })
+                    Pill("Remove", style = PillStyle.Outline, textStyle = WntType.chip, height = 36.dp, onClick = { confirmRemove = true })
+                }
+            } else {
+                InnerTextField(
+                    value = keyInput,
+                    onValueChange = { keyInput = it },
+                    placeholder = if (provider.requiresKey) "Paste your ${provider.label} key (${provider.keyHint})" else "API key (optional)",
+                    singleLine = true,
+                    mono = true,
+                    visualTransformation = if (reveal) VisualTransformation.None else PasswordVisualTransformation(),
+                    keyboardOptions = KeyboardOptions(
+                        keyboardType = KeyboardType.Password,
+                        imeAction = ImeAction.Done,
+                        autoCorrectEnabled = false,
+                        capitalization = KeyboardCapitalization.None,
+                    ),
+                )
+                Row(Modifier.padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    PrimaryButton(
+                        text = "Verify & save",
+                        onClick = { vm.verifyAndSave(provider, keyInput, baseUrl) },
+                        enabled = keyInput.isNotBlank() || !provider.requiresKey,
+                        loading = verifying,
+                        height = 46.dp,
+                        modifier = Modifier.weight(1f),
+                    )
+                    provider.consoleUrl?.let { url ->
+                        SecondaryButton(
+                            text = "Get a key",
+                            icon = R.drawable.ic_open_in_new,
+                            onClick = { runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) } },
+                            height = 46.dp,
+                        )
+                    }
+                    if (editing) {
+                        SecondaryButton(text = "Cancel", onClick = {
+                            editing = false
+                            keyInput = ""
+                        }, height = 46.dp)
+                    }
+                }
+                Text(
+                    "Checked by listing your models, which costs nothing. The key never leaves this phone except to call ${provider.label}.",
+                    style = WntType.caption,
+                    color = c.text3,
+                    modifier = Modifier.padding(top = 8.dp, start = 2.dp),
+                )
+            }
+            keyError?.let { error ->
+                Text(error, style = WntType.bodySmall, color = c.accent, modifier = Modifier.padding(top = 8.dp, start = 2.dp))
+            }
+        }
+
+        LaunchedEffect(state.verified, saved) {
+            if (state.verified && saved != null) {
+                editing = false
+                keyInput = ""
+            }
+        }
+
+        Column(Modifier.padding(top = 8.dp)) {
+            ValueRow(
+                "Reasoning model",
+                Formatters.modelName(s.modelFor(provider)),
+                valueStyle = WntType.bodyStrong,
+                onClick = { modelSheet = true },
+            )
+            ValueRow(
+                "Vector embedding",
+                embeddingTarget?.model ?: if (s.embeddingChoice == AppSettings.EMBEDDING_OFF) "Off" else "Not available",
+                valueStyle = WntType.mono,
+                onClick = { embeddingSheet = true },
+            )
+        }
+    }
+
+    if (modelSheet) {
+        ModelSheet(vm, provider, current = s.modelFor(provider), onDismiss = { modelSheet = false })
+    }
+    if (embeddingSheet) {
+        EmbeddingSheet(vm, s, onDismiss = { embeddingSheet = false })
+    }
+    if (confirmRemove) {
+        ConfirmDialog(
+            title = "Remove your ${provider.label} key?",
+            text = if (state.active) "AI filing and answers stop until you add a key again. Your saves stay." else "The key is deleted from this phone.",
+            confirmLabel = "Remove key",
+            onConfirm = {
+                confirmRemove = false
+                vm.removeKey(provider)
+            },
+            onDismiss = { confirmRemove = false },
+        )
+    }
+}
+
+@Composable
+private fun ProviderChip(label: String, selected: Boolean, onClick: () -> Unit) {
+    val c = Wnt.colors
+    Box(
+        Modifier
+            .pressable(role = Role.Tab, onClick = onClick)
+            .height(40.dp)
+            .clip(WntShapes.pill)
+            .background(if (selected) c.accent else c.surface2)
+            .padding(horizontal = 18.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(label, style = WntType.chip, color = if (selected) c.accentFg else c.text2)
+    }
+}
+
+@Composable
+private fun ModelSheet(vm: SettingsViewModel, provider: ProviderId, current: String, onDismiss: () -> Unit) {
+    val c = Wnt.colors
+    val live by vm.liveModels.collectAsStateWithLifecycle()
+    var typing by remember { mutableStateOf(false) }
+    LaunchedEffect(provider) { vm.loadModels(provider) }
+
+    val suggested = ProviderCatalog.suggestedModels(provider)
+    val extra = live[provider]?.chat.orEmpty()
+        .filter { ProviderCatalog.isChatModel(provider, it) }
+        .filterNot { id -> suggested.any { it.id == id } }
+        .sorted()
+
+    WntBottomSheet(onDismiss = onDismiss) {
+        Text("Reasoning model · ${provider.label}", style = WntType.title, color = c.text1, modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp))
+        LazyColumn(Modifier.fillMaxWidth().heightIn(max = 460.dp)) {
+            items(suggested, key = { "s-${it.id}" }) { option ->
+                ChoiceItem(Formatters.modelName(option.id), "${option.id} · ${option.note}", selected = option.id == current) {
+                    vm.setModel(provider, option.id)
+                    onDismiss()
+                }
+            }
+            if (extra.isNotEmpty()) {
+                item(key = "more") {
+                    SectionLabel("More on your account", modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 12.dp, bottom = 4.dp))
+                }
+                items(extra, key = { "l-$it" }) { id ->
+                    ChoiceItem(id, null, selected = id == current) {
+                        vm.setModel(provider, id)
+                        onDismiss()
+                    }
+                }
+            }
+            item(key = "custom") {
+                SheetActionRow(R.drawable.ic_edit, "Type a model id…", onClick = { typing = true })
+            }
+        }
+    }
+    if (typing) {
+        TextEntryDialog(
+            title = "Model id",
+            initial = current,
+            placeholder = ProviderCatalog.defaultModel(provider),
+            confirmLabel = "Use model",
+            capitalization = KeyboardCapitalization.None,
+            onConfirm = { id ->
+                typing = false
+                vm.setModel(provider, id)
+                onDismiss()
+            },
+            onDismiss = { typing = false },
+        )
+    }
+}
+
+@Composable
+private fun EmbeddingSheet(vm: SettingsViewModel, s: AppSettings, onDismiss: () -> Unit) {
+    val c = Wnt.colors
+    val target by vm.embeddingTarget.collectAsStateWithLifecycle()
+    WntBottomSheet(onDismiss = onDismiss) {
+        Text("Vector embedding", style = WntType.title, color = c.text1, modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp))
+        Text(
+            "Turns each save into a vector so Ask finds things by meaning, not just matching words. The text of each save is sent to the provider you pick here.",
+            style = WntType.caption,
+            color = c.text3,
+            modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp),
+        )
+        ChoiceItem(
+            "Automatic",
+            target?.takeIf { s.embeddingChoice == AppSettings.EMBEDDING_AUTO }?.let { "Now using ${it.provider.label} · ${it.model}" }
+                ?: "Uses your Gemini, OpenAI or Ollama connection when there is one",
+            selected = s.embeddingChoice == AppSettings.EMBEDDING_AUTO,
+        ) {
+            vm.setEmbeddingChoice(AppSettings.EMBEDDING_AUTO)
+            onDismiss()
+        }
+        ProviderId.entries.filter { it.supportsEmbeddings }.forEach { provider ->
+            val model = ProviderCatalog.defaultEmbeddingModel(provider) ?: return@forEach
+            val available = if (provider.requiresKey) vm.hasKey(provider) else provider in s.verifiedProviders
+            val choice = "${provider.name}|$model"
+            ChoiceItem(
+                "${provider.label} · $model",
+                if (available) null else "Add a ${provider.label} ${if (provider.requiresKey) "key" else "server"} first",
+                selected = s.embeddingChoice == choice,
+                enabled = available,
+            ) {
+                vm.setEmbeddingChoice(choice)
+                onDismiss()
+            }
+        }
+        ChoiceItem("Off", "Keyword search only. Nothing is sent for embedding.", selected = s.embeddingChoice == AppSettings.EMBEDDING_OFF) {
+            vm.setEmbeddingChoice(AppSettings.EMBEDDING_OFF)
+            onDismiss()
+        }
+    }
+}
+
+@Composable
+private fun ChoiceItem(label: String, detail: String?, selected: Boolean, enabled: Boolean = true, onClick: () -> Unit) {
+    val c = Wnt.colors
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .then(if (enabled) Modifier.rowClickable(onClick) else Modifier)
+            .heightIn(min = 54.dp)
+            .padding(horizontal = 20.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text(label, style = WntType.body, color = if (enabled) c.text1 else c.text3, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            if (detail != null) Text(detail, style = WntType.caption, color = c.text3, maxLines = 2)
+        }
+        if (selected) Icon(painterResource(R.drawable.ic_check), contentDescription = "Selected", tint = c.accent, modifier = Modifier.size(20.dp))
+    }
+}
+
+private fun maskKey(key: String): String =
+    if (key.length <= 10) "•".repeat(key.length) else key.take(6) + "•".repeat(12) + key.takeLast(4)
+
+// ---- On-device speech ---------------------------------------------------------------------
+
+@Composable
+private fun SpeechCard(vm: SettingsViewModel, s: AppSettings) {
+    val c = Wnt.colors
+    val installed by vm.installedModels.collectAsStateWithLifecycle()
+    val download by vm.download.collectAsStateWithLifecycle()
+    var modelSheet by remember { mutableStateOf(false) }
+    var languageSheet by remember { mutableStateOf(false) }
+    val active = installed.firstOrNull { it.isActive }
+
+    WntCard {
+        val running = download?.takeIf {
+            it.status == WhisperModelManager.DownloadState.Status.RUNNING || it.status == WhisperModelManager.DownloadState.Status.PAUSED
+        }
+        when {
+            !vm.speechSupported -> ModelHeader(
+                title = "On-device speech unavailable",
+                detail = "This build doesn't include the whisper.cpp library for this phone's processor.",
+                accent = false,
+            ) {}
+            running != null -> Column {
+                ModelHeader(
+                    title = "Downloading speech model",
+                    detail = if (running.totalBytes > 0) {
+                        "${Formatters.bytes(running.downloadedBytes)} of ${Formatters.bytes(running.totalBytes)}" +
+                            if (running.status == WhisperModelManager.DownloadState.Status.PAUSED) " · waiting for network" else ""
+                    } else {
+                        "Starting…"
+                    },
+                    accent = true,
+                ) {
+                    Pill("Cancel", style = PillStyle.Outline, textStyle = WntType.chip, height = 36.dp, onClick = vm::cancelDownload)
+                }
+                LinearProgressIndicator(
+                    progress = { running.progress },
+                    color = c.accent,
+                    trackColor = c.surface3,
+                    modifier = Modifier.fillMaxWidth().padding(top = 12.dp).height(4.dp).clip(WntShapes.pill),
+                )
+            }
+            active != null -> ModelHeader(
+                title = active.label,
+                detail = "${Formatters.bytes(active.sizeBytes)} · Runs offline on this phone",
+                accent = true,
+            ) {
+                Pill("Switch", style = PillStyle.Outline, textStyle = WntType.chip, height = 38.dp, onClick = { modelSheet = true })
+            }
+            else -> ModelHeader(
+                title = "No speech model yet",
+                detail = "Download one (57 MB) to transcribe voice notes offline",
+                accent = false,
+            ) {
+                Pill("Get model", style = PillStyle.AccentSolid, textStyle = WntType.chip, height = 38.dp, onClick = { modelSheet = true })
+            }
+        }
+
+        WntDivider(Modifier.padding(vertical = 14.dp))
+        SwitchRow(
+            "Auto-transcribe on Share",
+            "Transcribe voice notes as you save. Off keeps them as audio until you tap Transcribe.",
+            checked = s.autoTranscribe,
+            onChange = vm::setAutoTranscribe,
+        )
+        WntDivider(Modifier.padding(vertical = 10.dp))
+        ValueRow(
+            "Speech language",
+            LANGUAGES.firstOrNull { it.first == s.whisperLanguage }?.second ?: s.whisperLanguage,
+            valueStyle = WntType.bodyStrong,
+            onClick = { languageSheet = true },
+        )
+    }
+
+    if (modelSheet) SpeechModelSheet(vm, onDismiss = { modelSheet = false })
+
+    if (languageSheet) {
+        WntBottomSheet(onDismiss = { languageSheet = false }) {
+            Text("Speech language", style = WntType.title, color = c.text1, modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp))
+            Text(
+                "Auto-detect works for most people. Pick a language if short notes get mistaken for another one.",
+                style = WntType.caption,
+                color = c.text3,
+                modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp),
+            )
+            LazyColumn(Modifier.fillMaxWidth().heightIn(max = 420.dp)) {
+                items(LANGUAGES, key = { it.first }) { (code, label) ->
+                    ChoiceItem(label, null, selected = s.whisperLanguage == code) {
+                        vm.setWhisperLanguage(code)
+                        languageSheet = false
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ModelHeader(title: String, detail: String, accent: Boolean, trailing: @Composable () -> Unit) {
+    val c = Wnt.colors
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Box(
+            Modifier
+                .size(48.dp)
+                .clip(CircleShape)
+                .background(if (accent) c.accentSurface else c.surface2)
+                .border(1.dp, if (accent) c.accentBorder else c.border, CircleShape),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(painterResource(R.drawable.ic_chip), contentDescription = null, tint = if (accent) c.accent else c.text3, modifier = Modifier.size(22.dp))
+        }
+        Column(Modifier.weight(1f).padding(horizontal = 14.dp)) {
+            Text(title, style = WntType.cardTitle, color = c.text1, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(detail, style = WntType.meta, color = c.text2, maxLines = 3, overflow = TextOverflow.Ellipsis)
+        }
+        trailing()
+    }
+}
+
+@Composable
+private fun SpeechModelSheet(vm: SettingsViewModel, onDismiss: () -> Unit) {
+    val c = Wnt.colors
+    val installed by vm.installedModels.collectAsStateWithLifecycle()
+    val download by vm.download.collectAsStateWithLifecycle()
+    val busy by vm.modelBusy.collectAsStateWithLifecycle()
+    val importLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) vm.importModel(uri)
+    }
+    val downloading = download != null
+    var deleting by remember { mutableStateOf<WhisperModelManager.InstalledModel?>(null) }
+
+    WntBottomSheet(onDismiss = onDismiss) {
+        Text("Speech models", style = WntType.title, color = c.text1, modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp))
+        Text(
+            "They run entirely on this phone. Bigger models are more accurate and slower.",
+            style = WntType.caption,
+            color = c.text3,
+            modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp),
+        )
+        LazyColumn(Modifier.fillMaxWidth().heightIn(max = 480.dp)) {
+            items(vm.catalog, key = { it.fileName }) { model ->
+                val have = installed.firstOrNull { it.file.name == model.fileName }
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 64.dp)
+                        .padding(horizontal = 20.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(Modifier.weight(1f)) {
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text(model.label, style = WntType.bodyStrong, color = c.text1)
+                            if (model.fileName == vm.catalog.first().fileName) {
+                                Pill("Recommended", style = PillStyle.Accent, height = 22.dp, textStyle = WntType.caption)
+                            }
+                        }
+                        Text("${model.sizeMb} MB · ${model.note}", style = WntType.caption, color = c.text3, maxLines = 2)
+                    }
+                    Spacer(Modifier.width(10.dp))
+                    when {
+                        have?.isActive == true -> Pill("In use", icon = R.drawable.ic_check, style = PillStyle.Success, textStyle = WntType.chip, height = 34.dp)
+                        have != null -> Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Pill("Use", style = PillStyle.Outline, textStyle = WntType.chip, height = 34.dp, onClick = { vm.useModel(have.file) })
+                            IconCircleButton(R.drawable.ic_delete, contentDescription = "Delete ${model.label}", onClick = { deleting = have }, size = 34.dp, bordered = false, background = c.surface2)
+                        }
+                        else -> Pill(
+                            "Download",
+                            icon = R.drawable.ic_download,
+                            style = if (downloading) PillStyle.Neutral else PillStyle.Accent,
+                            textStyle = WntType.chip,
+                            height = 34.dp,
+                            onClick = if (downloading) null else ({
+                                vm.downloadModel(model)
+                                onDismiss()
+                            }),
+                        )
+                    }
+                }
+            }
+            val imported = installed.filter { inst -> vm.catalog.none { it.fileName == inst.file.name } }
+            items(imported, key = { it.file.name }) { model ->
+                Row(
+                    Modifier.fillMaxWidth().heightIn(min = 60.dp).padding(horizontal = 20.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(Modifier.weight(1f)) {
+                        Text(model.label, style = WntType.bodyStrong, color = c.text1, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text("${Formatters.bytes(model.sizeBytes)} · Imported", style = WntType.caption, color = c.text3)
+                    }
+                    if (model.isActive) {
+                        Pill("In use", icon = R.drawable.ic_check, style = PillStyle.Success, textStyle = WntType.chip, height = 34.dp)
+                    } else {
+                        Pill("Use", style = PillStyle.Outline, textStyle = WntType.chip, height = 34.dp, onClick = { vm.useModel(model.file) })
+                    }
+                    IconCircleButton(R.drawable.ic_delete, contentDescription = "Delete ${model.label}", onClick = { deleting = model }, size = 34.dp, bordered = false, background = c.surface2, modifier = Modifier.padding(start = 6.dp))
+                }
+            }
+            item(key = "import") {
+                SheetActionRow(
+                    R.drawable.ic_upload_file,
+                    if (busy) "Importing…" else "Import a model file…",
+                    detail = "A whisper.cpp ggml .bin you already have",
+                    onClick = { if (!busy) importLauncher.launch(arrayOf("application/octet-stream", "*/*")) },
+                )
+            }
+        }
+    }
+
+    deleting?.let { model ->
+        ConfirmDialog(
+            title = "Delete ${model.label}?",
+            text = "Frees ${Formatters.bytes(model.sizeBytes)}. Voice notes stay; new ones wait for a model to be transcribed.",
+            confirmLabel = "Delete",
+            onConfirm = {
+                deleting = null
+                vm.deleteModel(model.file)
+            },
+            onDismiss = { deleting = null },
+        )
+    }
+}
+
+// ---- Google Drive -------------------------------------------------------------------------
+
+@Composable
+private fun DriveCard(vm: SettingsViewModel, s: AppSettings) {
+    val c = Wnt.colors
+    val context = LocalContext.current
+    val busy by vm.driveBusy.collectAsStateWithLifecycle()
+    val backup by vm.manualBackup.collectAsStateWithLifecycle()
+    var confirmRestore by remember { mutableStateOf(false) }
+    var confirmDisconnect by remember { mutableStateOf(false) }
+    val consent = rememberLauncherForActivityResult(ActivityResultContracts.StartIntentSenderForResult()) { result ->
+        vm.onDriveConsent(result.data)
+    }
+    val connect = {
+        vm.connectDrive(context) { pending ->
+            consent.launch(IntentSenderRequest.Builder(pending.intentSender).build())
+        }
+    }
+
+    WntCard {
+        val email = s.driveEmail
+        if (email == null) {
+            Row(verticalAlignment = Alignment.Top) {
+                Box(Modifier.size(44.dp).clip(CircleShape).background(c.surface2), contentAlignment = Alignment.Center) {
+                    Icon(painterResource(R.drawable.ic_backup), contentDescription = null, tint = c.text2, modifier = Modifier.size(22.dp))
+                }
+                Column(Modifier.weight(1f).padding(start = 14.dp)) {
+                    Text("Back up to Google Drive", style = WntType.cardTitle, color = c.text1)
+                    Text(
+                        "Saves, voice notes and files go to a private app folder in your Drive that only this app can open.",
+                        style = WntType.meta,
+                        color = c.text2,
+                    )
+                }
+            }
+            PrimaryButton(
+                text = "Connect Google Drive",
+                onClick = connect,
+                loading = busy,
+                height = 46.dp,
+                modifier = Modifier.fillMaxWidth().padding(top = 14.dp),
+            )
+        } else {
+            val running = backup?.state == WorkInfo.State.RUNNING || backup?.state == WorkInfo.State.ENQUEUED
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text(email, style = WntType.cardTitle, color = c.text1, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(
+                        s.lastBackupAt?.let { at ->
+                            "Last sync: ${Formatters.dayAndTime(at)}" + (s.lastBackupBytes?.let { " · ${Formatters.bytes(it)}" } ?: "")
+                        } ?: "Not backed up yet",
+                        style = WntType.meta,
+                        color = c.text2,
+                    )
+                }
+                if (running) {
+                    Row(Modifier.padding(start = 10.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        CircularProgressIndicator(color = c.accent, strokeWidth = 2.dp, modifier = Modifier.size(16.dp))
+                        Text("Syncing", style = WntType.chip, color = c.text2)
+                    }
+                } else {
+                    Pill("Sync Now", style = PillStyle.Outline, textStyle = WntType.chip, height = 40.dp, onClick = vm::syncNow, modifier = Modifier.padding(start = 10.dp))
+                }
+            }
+            vm.manualBackupError(backup)?.let { error ->
+                InlineNotice(error, icon = R.drawable.ic_error, actionLabel = "Reconnect", onAction = connect, modifier = Modifier.padding(top = 12.dp))
+            }
+            WntDivider(Modifier.padding(vertical = 14.dp))
+            SwitchRow("Sync over Wi-Fi only", null, checked = s.backupWifiOnly, onChange = vm::setWifiOnly)
+            Spacer(Modifier.height(10.dp))
+            SwitchRow("Back up every day", "Runs in the background while charging isn't low.", checked = s.autoBackup, onChange = vm::setAutoBackup)
+            WntDivider(Modifier.padding(top = 14.dp, bottom = 4.dp))
+            CardAction(R.drawable.ic_restore, "Restore from Drive", "Replaces what's on this phone with your backup") { confirmRestore = true }
+            CardAction(R.drawable.ic_logout, "Disconnect", "Backups stop; your Drive copy stays") { confirmDisconnect = true }
+        }
+    }
+
+    if (confirmRestore) {
+        ConfirmDialog(
+            title = "Restore from Google Drive?",
+            text = "Everything on this phone is replaced with your Drive backup. The app restarts afterwards.",
+            confirmLabel = "Restore",
+            onConfirm = {
+                confirmRestore = false
+                vm.restoreFromDrive()
+            },
+            onDismiss = { confirmRestore = false },
+        )
+    }
+    if (confirmDisconnect) {
+        ConfirmDialog(
+            title = "Disconnect Google Drive?",
+            text = "Automatic backups stop. The backup already in your Drive stays there.",
+            confirmLabel = "Disconnect",
+            onConfirm = {
+                confirmDisconnect = false
+                vm.disconnectDrive()
+            },
+            onDismiss = { confirmDisconnect = false },
+        )
+    }
+}
+
+@Composable
+private fun SwitchRow(label: String, detail: String?, checked: Boolean, onChange: (Boolean) -> Unit) {
+    val c = Wnt.colors
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f).padding(end = 12.dp)) {
+            Text(label, style = WntType.body, color = c.text1)
+            if (detail != null) Text(detail, style = WntType.caption, color = c.text3)
+        }
+        WntSwitch(checked = checked, onCheckedChange = onChange)
+    }
+}
+
+@Composable
+private fun CardAction(@DrawableRes icon: Int, label: String, detail: String?, onClick: () -> Unit) {
+    val c = Wnt.colors
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .clip(WntShapes.inner)
+            .rowClickable(onClick)
+            .heightIn(min = 52.dp)
+            .padding(horizontal = 4.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(14.dp),
+    ) {
+        Icon(painterResource(icon), contentDescription = null, tint = c.text2, modifier = Modifier.size(22.dp))
+        Column(Modifier.weight(1f)) {
+            Text(label, style = WntType.body, color = c.text1)
+            if (detail != null) Text(detail, style = WntType.caption, color = c.text3)
+        }
+    }
+}
+
+// ---- Appearance & data ----------------------------------------------------------------------
+
+@Composable
+private fun ThemeCard(vm: SettingsViewModel, s: AppSettings) {
+    val c = Wnt.colors
+    var sheet by remember { mutableStateOf(false) }
+    WntCard(contentPadding = PaddingValues(horizontal = 6.dp, vertical = 4.dp)) {
+        ValueRow(
+            "Theme Appearance",
+            when (s.themeMode) {
+                ThemeMode.SYSTEM -> "System (Dark / Light)"
+                ThemeMode.LIGHT -> "Light"
+                ThemeMode.DARK -> "Dark"
+            },
+            valueStyle = WntType.body,
+            onClick = { sheet = true },
+        )
+    }
+    if (sheet) {
+        WntBottomSheet(onDismiss = { sheet = false }) {
+            Text("Theme", style = WntType.title, color = c.text1, modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp))
+            ThemeMode.entries.forEach { mode ->
+                ChoiceItem(
+                    if (mode == ThemeMode.SYSTEM) "System (Dark / Light)" else mode.label,
+                    if (mode == ThemeMode.SYSTEM) "Follows your phone's setting" else null,
+                    selected = s.themeMode == mode,
+                ) {
+                    vm.setTheme(mode)
+                    sheet = false
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun DataCard(vm: SettingsViewModel) {
+    val exporting by vm.exporting.collectAsStateWithLifecycle()
+    val indexing by vm.indexing.collectAsStateWithLifecycle()
+    var restoreUri by remember { mutableStateOf<Uri?>(null) }
+    val exportLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/zip")) { uri ->
+        if (uri != null) vm.exportBackup(uri)
+    }
+    val importLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        restoreUri = uri
+    }
+    WntCard(contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp)) {
+        CardAction(R.drawable.ic_download, if (exporting) "Saving backup file…" else "Export a backup file", "Everything in one .zip, saved wherever you like") {
+            if (!exporting) exportLauncher.launch("will-need-this-backup-${LocalDate.now()}.zip")
+        }
+        CardAction(R.drawable.ic_restore, "Restore from a backup file", "Replaces what's on this phone") {
+            importLauncher.launch(arrayOf("application/zip", "application/octet-stream"))
+        }
+        CardAction(R.drawable.ic_refresh, if (indexing) "Updating search and AI filing…" else "Rebuild search index", "Re-reads every save for search, and files anything waiting for AI") {
+            if (!indexing) vm.rebuildIndex()
+        }
+    }
+    restoreUri?.let { uri ->
+        ConfirmDialog(
+            title = "Restore from this file?",
+            text = "Everything on this phone is replaced with the backup. The app restarts afterwards.",
+            confirmLabel = "Restore",
+            onConfirm = {
+                restoreUri = null
+                vm.restoreFromFile(uri)
+            },
+            onDismiss = { restoreUri = null },
+        )
+    }
+}

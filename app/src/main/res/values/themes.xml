@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Compose draws everything; the window theme only prevents a wrong-colour first frame. -->
+    <style name="Theme.WillNeedThis" parent="android:Theme.Material.Light.NoActionBar">
+        <item name="android:windowBackground">@color/wnt_bg</item>
+        <item name="android:statusBarColor">@android:color/transparent</item>
+        <item name="android:navigationBarColor">@android:color/transparent</item>
+    </style>
+
+    <!-- Share sheet: transparent window over the app the user is sharing from. -->
+    <style name="Theme.WillNeedThis.Capture" parent="Theme.WillNeedThis">
+        <item name="android:windowIsTranslucent">true</item>
+        <item name="android:windowBackground">@android:color/transparent</item>
+        <item name="android:windowNoTitle">true</item>
+        <item name="android:backgroundDimEnabled">false</item>
+        <item name="android:windowAnimationStyle">@null</item>
+    </style>
+</resources>

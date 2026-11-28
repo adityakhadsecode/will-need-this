@@ -1,0 +1,30 @@
+# Gradle / Android Studio
+.gradle/
+build/
+/local.properties
+/.idea/
+*.iml
+/captures/
+.externalNativeBuild/
+.cxx/
+.kotlin/
+
+# Build outputs
+*.apk
+*.aab
+*.ap_
+*.dex
+
+# Signing
+*.jks
+*.keystore
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Local agent/editor tooling (not part of the app)
+/.agent/
+/.agents/
+/mcp.json
+/.mcp.json

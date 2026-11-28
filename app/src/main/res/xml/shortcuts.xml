@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Long-press the app icon: capture without opening the app. Both open the capture sheet over
+     whatever is on screen, the same one the share sheet uses. -->
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut
+        android:enabled="true"
+        android:icon="@mipmap/ic_shortcut_record"
+        android:shortcutId="record"
+        android:shortcutLongLabel="@string/shortcut_record_long"
+        android:shortcutShortLabel="@string/shortcut_record_short">
+        <intent
+            android:action="com.willneedthis.app.action.RECORD"
+            android:targetClass="com.willneedthis.app.presentation.capture.CaptureActivity"
+            android:targetPackage="com.willneedthis.app" />
+    </shortcut>
+    <shortcut
+        android:enabled="true"
+        android:icon="@mipmap/ic_shortcut_note"
+        android:shortcutId="note"
+        android:shortcutLongLabel="@string/shortcut_note_long"
+        android:shortcutShortLabel="@string/shortcut_note_short">
+        <intent
+            android:action="com.willneedthis.app.action.NOTE"
+            android:targetClass="com.willneedthis.app.presentation.capture.CaptureActivity"
+            android:targetPackage="com.willneedthis.app" />
+    </shortcut>
+</shortcuts>
