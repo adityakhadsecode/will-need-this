@@ -28,3 +28,6 @@ Thumbs.db
 /.agents/
 /mcp.json
 /.mcp.json
+
+# Local video/brag output
+/brag-output/
