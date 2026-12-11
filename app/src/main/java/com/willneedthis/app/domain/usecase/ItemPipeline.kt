@@ -343,7 +343,7 @@ class ItemPipeline @Inject constructor(
                 else -> item.folderId
             }
             repo.update(itemId) { current ->
-                val newTitle = result.title ?: current.title
+                val newTitle = if (current.titleLocked) current.title else result.title ?: current.title
                 current.copy(
                     title = newTitle,
                     description = current.description ?: current.title?.takeIf { it != newTitle },

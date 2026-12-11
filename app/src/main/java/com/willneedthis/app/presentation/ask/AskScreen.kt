@@ -17,6 +17,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
@@ -99,6 +100,7 @@ import com.willneedthis.app.presentation.components.GooeyDots
 import com.willneedthis.app.presentation.components.GooeyPulse
 import com.willneedthis.app.presentation.components.IconCircleButton
 import com.willneedthis.app.presentation.components.InlineNotice
+import com.willneedthis.app.presentation.components.isTextCrowded
 import com.willneedthis.app.presentation.components.ItemText
 import com.willneedthis.app.presentation.components.ItemThumbnail
 import com.willneedthis.app.presentation.components.Pill
@@ -158,6 +160,8 @@ fun AskScreen(
     val bottomInset = bottomInsets.asPaddingValues().calculateBottomPadding()
     var composerHeight by remember { mutableIntStateOf(0) }
     val composerDp = with(density) { composerHeight.toDp() }
+    // Small screen / large text: suggestions sit in the list, so the pinned composer stays one row.
+    val crowded = isTextCrowded()
 
     // Keep the newest question in view: when it's asked, and again when its answer lands.
     val leading = (if (target == null) 1 else 0) + (if (turns.isEmpty()) 1 else 0)
@@ -176,8 +180,8 @@ fun AskScreen(
                     }
                 }
                 val subtitle = when (val t = target) {
-                    null -> if (semantic) "No AI provider · on-device search" else "No AI provider · keyword search"
-                    else -> "${Formatters.modelName(t.model)} · ${if (semantic) "local vectors" else "keyword index"}"
+                    null -> if (semantic) "No AI key · searching on this phone" else "No AI key · matching your words"
+                    else -> "${Formatters.modelName(t.model)} · ${if (semantic) "smart search" else "word search"}"
                 }
                 Text(subtitle, style = WntType.mono, color = c.text3, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
@@ -205,6 +209,15 @@ fun AskScreen(
                 }
                 if (turns.isEmpty()) {
                     item(key = "intro") { AskIntro(itemCount) }
+                    if (crowded && !pending && suggestions.isNotEmpty() && itemCount > 0) {
+                        item(key = "suggestions") {
+                            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                suggestions.forEach { suggestion ->
+                                    Pill(suggestion, style = PillStyle.Raised, height = 40.dp, onClick = { vm.send(suggestion) })
+                                }
+                            }
+                        }
+                    }
                 }
                 turns.forEach { turn ->
                     item(key = "q-${turn.id}") { QuestionBubble(turn.question, Modifier.animateItem()) }
@@ -239,7 +252,7 @@ fun AskScreen(
                     .background(c.bg)
                     .padding(bottom = 12.dp),
             ) {
-                if (!pending && voice !is VoiceInput.State.Listening && suggestions.isNotEmpty() && itemCount > 0) {
+                if (!crowded && !pending && voice !is VoiceInput.State.Listening && suggestions.isNotEmpty() && itemCount > 0) {
                     LazyRow(
                         contentPadding = PaddingValues(horizontal = gutter),
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -484,7 +497,7 @@ private fun AskIntro(itemCount: Int) {
         Box(Modifier.size(52.dp).clip(CircleShape).background(c.ai), contentAlignment = Alignment.Center) {
             Icon(painterResource(R.drawable.ic_spark), contentDescription = null, tint = c.onAi, modifier = Modifier.size(24.dp))
         }
-        Text("Ask about anything you saved", style = WntType.headline, color = c.text1)
+        Text("Ask about anything you saved", style = if (isTextCrowded()) WntType.title else WntType.headline, color = c.text1)
         Text(
             if (itemCount == 0) {
                 "Your vault is empty so far. Share a reel, link or file to Will Need This, then ask about it here in your own words."
@@ -740,7 +753,7 @@ private fun AskInputField(
                     modifier = Modifier.fillMaxWidth(),
                     decorationBox = { inner ->
                         Box(contentAlignment = Alignment.CenterStart) {
-                            if (value.isEmpty()) Text("Ask about your saves", style = WntType.body, color = c.text3, maxLines = 1)
+                            if (value.isEmpty()) Text(if (isTextCrowded()) "Ask anything" else "Ask about your saves", style = WntType.body, color = c.text3, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             inner()
                         }
                     },

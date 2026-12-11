@@ -28,6 +28,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Icon
@@ -58,6 +59,8 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
@@ -388,6 +391,10 @@ fun IconCircleButton(
     val c = Wnt.colors
     Box(
         modifier = modifier
+            .semantics(mergeDescendants = true) {
+                this.contentDescription = contentDescription
+                role = Role.Button
+            }
             .pressable(onClick = onClick, pressedScale = 0.92f)
             .size(size)
             .clip(CircleShape)
@@ -395,7 +402,7 @@ fun IconCircleButton(
             .then(if (bordered) Modifier.border(1.dp, c.borderStrong, CircleShape) else Modifier),
         contentAlignment = Alignment.Center,
     ) {
-        Icon(painterResource(icon), contentDescription = contentDescription, tint = tint, modifier = Modifier.size(if (size >= 44.dp) 20.dp else size * 0.48f))
+        Icon(painterResource(icon), contentDescription = null, tint = tint, modifier = Modifier.size(if (size >= 44.dp) 20.dp else size * 0.48f))
     }
 }
 
@@ -631,11 +638,19 @@ fun ValueRow(
             .padding(vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text(label, style = WntType.body, color = c.text2, maxLines = 1, modifier = Modifier.padding(end = 12.dp))
-        // The value takes what's left, sits flush right and ellipsizes when it can't fit.
-        Box(Modifier.weight(1f), contentAlignment = Alignment.CenterEnd) {
-            if (value != null) {
-                Text(value, style = valueStyle, color = c.text1, maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.End)
+        if (isTextCrowded()) {
+            // Narrow screen / large text: label above value, so neither gets cut off.
+            Column(Modifier.weight(1f).padding(end = 8.dp)) {
+                Text(label, style = WntType.bodySmall, color = c.text2)
+                if (value != null) Text(value, style = valueStyle, color = c.text1, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            }
+        } else {
+            Text(label, style = WntType.body, color = c.text2, maxLines = 1, modifier = Modifier.padding(end = 12.dp))
+            // The value takes what's left, sits flush right and ellipsizes when it can't fit.
+            Box(Modifier.weight(1f), contentAlignment = Alignment.CenterEnd) {
+                if (value != null) {
+                    Text(value, style = valueStyle, color = c.text1, maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.End)
+                }
             }
         }
         trailing?.invoke(this)
@@ -678,13 +693,15 @@ fun EmptyState(
     onSecondary: (() -> Unit)? = null,
 ) {
     val c = Wnt.colors
+    // Tighter on small screens / large text so the message and its button fit above the navbar.
+    val crowded = isTextCrowded()
     Column(
-        modifier = modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 32.dp),
+        modifier = modifier.fillMaxWidth().padding(horizontal = if (crowded) 8.dp else 24.dp, vertical = if (crowded) 12.dp else 32.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(12.dp),
+        verticalArrangement = Arrangement.spacedBy(if (crowded) 8.dp else 12.dp),
     ) {
         Box(
-            Modifier.size(64.dp).clip(CircleShape).background(c.accentSurface),
+            Modifier.size(if (crowded) 48.dp else 64.dp).clip(CircleShape).background(c.accentSurface),
             contentAlignment = Alignment.Center,
         ) {
             Icon(painterResource(icon), contentDescription = null, tint = c.accent, modifier = Modifier.size(28.dp))
@@ -722,24 +739,46 @@ fun InlineNotice(
         accent -> c.accent
         else -> c.text2
     }
-    Row(
-        modifier = modifier
-            .fillMaxWidth()
-            .clip(WntShapes.inner)
-            .background(bg)
-            .padding(start = 16.dp, end = 8.dp, top = 12.dp, bottom = 12.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
-        Icon(painterResource(icon), contentDescription = null, tint = tint, modifier = Modifier.size(18.dp))
-        Text(text, style = WntType.bodySmall, color = c.text1, modifier = Modifier.weight(1f))
-        if (actionLabel != null && onAction != null) {
+    val action: (@Composable () -> Unit)? = if (actionLabel != null && onAction != null) {
+        {
             Text(
                 actionLabel,
                 style = WntType.buttonSmall,
                 color = if (danger) c.danger else c.text1,
-                modifier = Modifier.clip(WntShapes.pill).pressable(onClick = onAction).padding(horizontal = 10.dp, vertical = 8.dp),
+                maxLines = 1,
+                modifier = Modifier
+                    .clip(WntShapes.pill)
+                    .pressable(onClick = onAction)
+                    .heightIn(min = 48.dp)
+                    .wrapContentHeight(Alignment.CenterVertically)
+                    .padding(horizontal = 10.dp),
             )
+        }
+    } else {
+        null
+    }
+    val container = modifier
+        .fillMaxWidth()
+        .clip(WntShapes.inner)
+        .background(bg)
+    if (isTextCrowded()) {
+        // Narrow screen / large text: the action moves under the text instead of squeezing it.
+        Column(container.padding(start = 16.dp, end = 8.dp, top = 12.dp, bottom = 4.dp)) {
+            Row(verticalAlignment = Alignment.Top, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                Icon(painterResource(icon), contentDescription = null, tint = tint, modifier = Modifier.padding(top = 2.dp).size(18.dp))
+                Text(text, style = WntType.bodySmall, color = c.text1, modifier = Modifier.weight(1f).padding(end = 8.dp, bottom = if (action == null) 8.dp else 0.dp))
+            }
+            if (action != null) Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterEnd) { action() }
+        }
+    } else {
+        Row(
+            modifier = container.padding(start = 16.dp, end = 8.dp, top = 12.dp, bottom = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Icon(painterResource(icon), contentDescription = null, tint = tint, modifier = Modifier.size(18.dp))
+            Text(text, style = WntType.bodySmall, color = c.text1, modifier = Modifier.weight(1f))
+            action?.invoke()
         }
     }
 }
@@ -803,4 +842,15 @@ fun androidx.compose.ui.graphics.drawscope.DrawScope.drawLogoBars(color: Color, 
         val y1 = cy + (bottom - barW / unit / 2f - 53f) * unit
         drawLine(color, Offset(px, y0), Offset(px, y1), strokeWidth = barW, cap = StrokeCap.Round)
     }
+}
+
+/**
+ * True when the screen is narrow for its text size: a small phone, a large font scale, or both.
+ * Layouts use it to drop secondary labels so primary text isn't cut off.
+ */
+@Composable
+fun isTextCrowded(): Boolean {
+    val width = androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp
+    val fontScale = androidx.compose.ui.platform.LocalDensity.current.fontScale
+    return width / fontScale < 330f
 }

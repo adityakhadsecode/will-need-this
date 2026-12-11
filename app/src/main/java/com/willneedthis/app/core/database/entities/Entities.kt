@@ -64,6 +64,8 @@ data class SavedItemEntity(
     @ColumnInfo(name = "folder_id") val folderId: String? = null,
     /** True when the user picked the folder; the AI never moves it then. */
     @ColumnInfo(name = "folder_locked") val folderLocked: Boolean = false,
+    /** True when the user renamed the save; the AI keeps their title then. */
+    @ColumnInfo(name = "title_locked", defaultValue = "0") val titleLocked: Boolean = false,
     @ColumnInfo(name = "user_note") val userNote: String? = null,
     @ColumnInfo(name = "ai_intent") val aiIntent: String? = null,
     @ColumnInfo(name = "ai_summary") val aiSummary: String? = null,

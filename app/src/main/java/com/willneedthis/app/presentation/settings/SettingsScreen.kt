@@ -15,6 +15,7 @@ import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -86,6 +87,7 @@ import com.willneedthis.app.core.settings.ThemeMode
 import com.willneedthis.app.core.whisper.WhisperModelManager
 import com.willneedthis.app.presentation.common.ItemActions
 import com.willneedthis.app.presentation.components.ChoiceRow
+import com.willneedthis.app.presentation.components.isTextCrowded
 import com.willneedthis.app.presentation.components.ConfirmDialog
 import com.willneedthis.app.presentation.components.IconCircleButton
 import com.willneedthis.app.presentation.components.InlineNotice
@@ -387,6 +389,7 @@ private fun ProviderCard(vm: SettingsViewModel, s: AppSettings) {
                             vm.onDraftChanged(provider, it, baseUrl, draftEndpoint)
                         },
                         placeholder = when {
+                            provider.requiresKey && isTextCrowded() -> "Paste your ${provider.label} key"
                             provider.requiresKey -> "Paste your ${provider.label} key (${provider.keyHint})"
                             provider == ProviderId.ENDPOINT -> "API key, if the endpoint needs one"
                             else -> "API key (optional)"
@@ -401,7 +404,8 @@ private fun ProviderCard(vm: SettingsViewModel, s: AppSettings) {
                             capitalization = KeyboardCapitalization.None,
                         ),
                     )
-                    Row(Modifier.padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    // Wraps onto a second line on narrow screens instead of cutting the labels off.
+                    FlowRow(Modifier.padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         PrimaryButton(
                             text = if (provider == ProviderId.ENDPOINT || provider == ProviderId.CUSTOM) "Connect" else "Verify & save",
                             onClick = { vm.verifyAndSave(provider, keyInput, baseUrl, draftEndpoint) },
@@ -465,7 +469,7 @@ private fun ProviderCard(vm: SettingsViewModel, s: AppSettings) {
         Column(Modifier.padding(top = 8.dp)) {
             val model = s.modelFor(provider)
             ValueRow(
-                "Reasoning model",
+                "AI model",
                 when {
                     model.isNotBlank() -> if (provider == ProviderId.ENDPOINT) model else Formatters.modelName(model)
                     provider in loadingModels -> "Loading models…"
@@ -475,7 +479,7 @@ private fun ProviderCard(vm: SettingsViewModel, s: AppSettings) {
                 onClick = { modelSheet = true },
             )
             ValueRow(
-                "Vector embedding",
+                "Smart search",
                 embeddingTarget?.model ?: if (s.embeddingChoice == AppSettings.EMBEDDING_OFF) "Off" else "Not available",
                 valueStyle = WntType.mono,
                 onClick = { embeddingSheet = true },
@@ -682,7 +686,7 @@ private fun ModelSheet(vm: SettingsViewModel, provider: ProviderId, name: String
     val typedIn = current.isNotBlank() && current !in fetched && suggested.none { it.id == current }
 
     WntBottomSheet(onDismiss = onDismiss) {
-        Text("Reasoning model · $name", style = WntType.title, color = c.text1, modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp))
+        Text("AI model · $name", style = WntType.title, color = c.text1, modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp))
         if (suggested.size + extra.size > SEARCHABLE_MODELS) {
             InnerTextField(
                 value = filter,
@@ -760,7 +764,7 @@ private fun EmbeddingSheet(vm: SettingsViewModel, s: AppSettings, onDismiss: () 
 
     WntBottomSheet(onDismiss = onDismiss) {
         Column(Modifier.fillMaxWidth().heightIn(max = 560.dp).verticalScroll(rememberScrollState())) {
-            Text("Vector embedding", style = WntType.title, color = c.text1, modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp))
+            Text("Smart search", style = WntType.title, color = c.text1, modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp))
             Text(
                 "Turns each save into a vector so Ask finds things by meaning, not just matching words. The text of each save is sent to the provider you pick here.",
                 style = WntType.caption,
@@ -955,7 +959,8 @@ private fun SpeechCard(vm: SettingsViewModel, s: AppSettings) {
 @Composable
 private fun ModelHeader(title: String, detail: String, accent: Boolean, trailing: @Composable () -> Unit) {
     val c = Wnt.colors
-    Row(verticalAlignment = Alignment.CenterVertically) {
+    val crowded = isTextCrowded()
+    val icon: @Composable () -> Unit = {
         Box(
             Modifier
                 .size(40.dp)
@@ -965,11 +970,28 @@ private fun ModelHeader(title: String, detail: String, accent: Boolean, trailing
         ) {
             Icon(painterResource(R.drawable.ic_chip), contentDescription = null, tint = if (accent) c.onBrand else c.text2, modifier = Modifier.size(20.dp))
         }
-        Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
-            Text(title, style = WntType.cardTitle, color = c.text1, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(detail, style = WntType.meta, color = c.text2, maxLines = 3, overflow = TextOverflow.Ellipsis)
+    }
+    if (crowded) {
+        // Narrow screen / large text: the action drops below, so the title and detail get the full width.
+        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                icon()
+                Column(Modifier.weight(1f).padding(start = 12.dp)) {
+                    Text(title, style = WntType.cardTitle, color = c.text1, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    Text(detail, style = WntType.meta, color = c.text2, maxLines = 4, overflow = TextOverflow.Ellipsis)
+                }
+            }
+            trailing()
         }
-        trailing()
+    } else {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            icon()
+            Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
+                Text(title, style = WntType.cardTitle, color = c.text1, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(detail, style = WntType.meta, color = c.text2, maxLines = 3, overflow = TextOverflow.Ellipsis)
+            }
+            trailing()
+        }
     }
 }
 

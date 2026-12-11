@@ -608,7 +608,7 @@ private fun LiveBlock(listening: VoiceInput.State.Listening?, speechReady: Boole
             text = when {
                 remaining in 1..20_000 -> "Stops by itself at ${Formatters.duration(CaptureViewModel.MAX_RECORDING_MS)}"
                 speechReady == false -> "No speech model yet · the audio is kept"
-                else -> "whisper.cpp · on this phone"
+                else -> "on this phone"
             },
             center = true,
             modifier = Modifier.padding(top = 20.dp, bottom = 28.dp),
@@ -1068,14 +1068,14 @@ private fun VoiceCard(
 
 private fun quietFor(captured: CapturedVoice?, speechReady: Boolean?): String = when {
     captured != null -> when (captured.status) {
-        TranscriptStatus.DONE -> "whisper.cpp · on this phone"
+        TranscriptStatus.DONE -> "on this phone"
         TranscriptStatus.EMPTY -> "No speech heard · audio kept"
         TranscriptStatus.NO_MODEL -> "No speech model yet · audio kept"
         TranscriptStatus.FAILED -> "Transcription failed · audio kept"
         TranscriptStatus.PENDING -> "Auto-transcribe is off · audio kept"
     }
     speechReady == false -> "No speech model yet · audio is kept"
-    else -> "whisper.cpp · on this phone"
+    else -> "on this phone"
 }
 
 /** Your own words get the highlighter; anything else is a plain status line. */

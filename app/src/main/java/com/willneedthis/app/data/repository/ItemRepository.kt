@@ -170,6 +170,19 @@ class ItemRepository @Inject constructor(
         refreshSearchText(itemId)
     }
 
+    /** The user's own title. Blank clears it, so the title falls back to the content again. */
+    suspend fun setTitle(itemId: String, title: String?) {
+        val clean = title?.trim()?.ifEmpty { null }
+        update(itemId) { it.copy(title = clean, titleLocked = clean != null) }
+        refreshSearchText(itemId)
+    }
+
+    /** Edits a written note's text; the AI files it again since the content changed. */
+    suspend fun setText(itemId: String, text: String) {
+        update(itemId) { it.copy(sharedText = text.trim().ifEmpty { null }, aiStatus = AiStatus.PENDING, aiError = null) }
+        refreshSearchText(itemId)
+    }
+
     suspend fun setFavorite(itemId: String, favorite: Boolean) {
         update(itemId) { it.copy(isFavorite = favorite) }
     }

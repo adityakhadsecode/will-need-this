@@ -32,6 +32,7 @@ import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.windowInsetsBottomHeight
 import androidx.compose.foundation.layout.windowInsetsTopHeight
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -257,6 +258,15 @@ fun AppRoot(openItemId: String?, onItemOpened: () -> Unit, openSettings: Boolean
                 .align(Alignment.TopCenter)
                 .fillMaxWidth()
                 .windowInsetsTopHeight(WindowInsets.statusBars)
+                .background(c.bg.copy(alpha = 0.94f)),
+        )
+        // Same for the system navigation bar: with 3-button navigation, scrolled text would
+        // otherwise show through behind the back/home/recents buttons.
+        Box(
+            Modifier
+                .align(Alignment.BottomCenter)
+                .fillMaxWidth()
+                .windowInsetsBottomHeight(WindowInsets.navigationBars)
                 .background(c.bg.copy(alpha = 0.94f)),
         )
 

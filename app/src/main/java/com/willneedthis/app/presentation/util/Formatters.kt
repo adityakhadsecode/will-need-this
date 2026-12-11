@@ -12,9 +12,27 @@ import kotlin.math.roundToInt
 
 object Formatters {
 
-    private val MONTH_DAY = DateTimeFormatter.ofPattern("MMM d")
-    private val FULL_DATE = DateTimeFormatter.ofPattern("MMM d, yyyy")
-    private val TIME = DateTimeFormatter.ofPattern("h:mm a")
+    // Patterns follow the phone's locale: "Dec 11, 2026" in en-US, "11 Dec 2026" in en-GB.
+    private class Patterns(locale: Locale) {
+        val monthDay: DateTimeFormatter = skeleton("MMMd", locale)
+        val fullDate: DateTimeFormatter = skeleton("yMMMd", locale)
+        val time: DateTimeFormatter = skeleton("jmm", locale)
+
+        private fun skeleton(skeleton: String, locale: Locale): DateTimeFormatter =
+            DateTimeFormatter.ofPattern(android.text.format.DateFormat.getBestDateTimePattern(locale, skeleton), locale)
+    }
+
+    @Volatile private var cached: Pair<Locale, Patterns>? = null
+
+    private fun patterns(): Patterns {
+        val locale = Locale.getDefault()
+        cached?.let { (l, p) -> if (l == locale) return p }
+        return Patterns(locale).also { cached = locale to it }
+    }
+
+    private val MONTH_DAY get() = patterns().monthDay
+    private val FULL_DATE get() = patterns().fullDate
+    private val TIME get() = patterns().time
 
     /** "Just now", "2m ago", "3h ago", "Yesterday", "Mon", "Nov 26", "Nov 26, 2025". */
     fun relative(epochMillis: Long, now: Long = System.currentTimeMillis()): String {

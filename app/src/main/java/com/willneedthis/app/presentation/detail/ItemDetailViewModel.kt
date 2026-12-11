@@ -160,6 +160,18 @@ class ItemDetailViewModel @Inject constructor(
         }
     }
 
+    fun rename(title: String) {
+        viewModelScope.launch { repo.setTitle(itemId, title) }
+    }
+
+    /** Changed note text may change where it belongs, so the item is organized again. */
+    fun setText(text: String) {
+        appScope.launch {
+            repo.setText(itemId, text)
+            scheduler.process(itemId, rerun = true)
+        }
+    }
+
     fun addTag(tag: String) {
         viewModelScope.launch { repo.addTag(itemId, tag) }
     }

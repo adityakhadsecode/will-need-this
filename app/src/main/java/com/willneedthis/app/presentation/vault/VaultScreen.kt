@@ -59,6 +59,7 @@ import com.willneedthis.app.presentation.common.ItemActionsHost
 import com.willneedthis.app.presentation.common.bleedHorizontally
 import com.willneedthis.app.presentation.common.rememberMicAction
 import com.willneedthis.app.presentation.components.EmptyState
+import com.willneedthis.app.presentation.components.isTextCrowded
 import com.willneedthis.app.presentation.components.IconCircleButton
 import com.willneedthis.app.presentation.components.InlineNotice
 import com.willneedthis.app.presentation.components.InnerTextField
@@ -139,7 +140,7 @@ fun VaultScreen(
                     SearchField(
                         value = query,
                         onValueChange = vm::setQuery,
-                        placeholder = "Search notes, reels, transcripts",
+                        placeholder = if (isTextCrowded()) "Search your saves" else "Search notes, reels, transcripts",
                         voice = voice,
                         onMic = onMic,
                         modifier = Modifier.padding(top = 20.dp),
@@ -336,8 +337,10 @@ private fun SyncLineContent(@DrawableRes icon: Int, label: String, color: Color,
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(4.dp),
     ) {
-        Icon(painterResource(icon), contentDescription = null, tint = color, modifier = Modifier.size(16.dp))
-        Text(label, style = WntType.mono, color = color, maxLines = 1)
+        // On a crowded header the label goes and the icon speaks for it, so the wordmark fits.
+        val crowded = isTextCrowded()
+        Icon(painterResource(icon), contentDescription = if (crowded) label else null, tint = color, modifier = Modifier.size(16.dp))
+        if (!crowded) Text(label, style = WntType.mono, color = color, maxLines = 1)
     }
 }
 

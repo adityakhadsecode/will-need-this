@@ -1,5 +1,8 @@
 package com.willneedthis.app.presentation.capture
 
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.Column
 import android.os.Build
 import androidx.annotation.DrawableRes
 import androidx.compose.animation.animateColorAsState
@@ -239,11 +242,11 @@ internal fun RecorderGlow(
 }
 
 /** What the recorder can add besides a voice note. */
-internal enum class RecorderMode(@DrawableRes val icon: Int, val label: String) {
-    VOICE(R.drawable.ic_lines, "Voice note"),
-    NOTE(R.drawable.ic_pen_line, "Write a note"),
-    FILES(R.drawable.ic_image_line, "Photos and files"),
-    LINK(R.drawable.ic_link_line, "Paste the copied link"),
+internal enum class RecorderMode(@DrawableRes val icon: Int, val label: String, val shortLabel: String) {
+    VOICE(R.drawable.ic_lines, "Voice note", "Voice"),
+    NOTE(R.drawable.ic_pen_line, "Write a note", "Write"),
+    FILES(R.drawable.ic_image_line, "Photos and files", "Photos"),
+    LINK(R.drawable.ic_link_line, "Paste the copied link", "Link"),
 }
 
 /**
@@ -268,7 +271,8 @@ internal fun ModeSwitch(
     val from = selected.ordinal * stepPx
     val edges = rememberLiquidEdges(from, from + itemPx)
     val goo = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
-    Box(modifier.size(width = itemW * 4 + gap * 3, height = itemH)) {
+    Column(modifier, horizontalAlignment = Alignment.CenterHorizontally) {
+    Box(Modifier.size(width = itemW * 4 + gap * 3, height = itemH)) {
         Row(Modifier.matchParentSize(), horizontalArrangement = Arrangement.spacedBy(gap)) {
             repeat(RecorderMode.entries.size) {
                 Box(Modifier.size(itemW, itemH).clip(WntShapes.pill).background(rc.modeIdle))
@@ -321,6 +325,21 @@ internal fun ModeSwitch(
                 }
             }
         }
+    }
+    // A word under each icon, so the four modes don't have to be guessed.
+    Row(Modifier.padding(top = 6.dp).clearAndSetSemantics {}, horizontalArrangement = Arrangement.spacedBy(gap)) {
+        RecorderMode.entries.forEach { mode ->
+            Text(
+                mode.shortLabel,
+                style = WntType.meta,
+                color = if (mode == selected) Wnt.colors.text1 else rc.sub,
+                textAlign = TextAlign.Center,
+                maxLines = 1,
+                softWrap = false,
+                modifier = Modifier.width(itemW),
+            )
+        }
+    }
     }
 }
 

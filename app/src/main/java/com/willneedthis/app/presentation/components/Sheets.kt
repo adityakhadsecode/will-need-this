@@ -41,6 +41,8 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.style.TextOverflow
@@ -62,7 +64,12 @@ fun WntBottomSheet(onDismiss: () -> Unit, skipPartiallyExpanded: Boolean = true,
         contentColor = c.text1,
         shape = WntShapes.sheet,
         dragHandle = {
-            Box(Modifier.padding(top = 12.dp, bottom = 8.dp).width(36.dp).height(4.dp).clip(WntShapes.pill).background(c.text1.copy(alpha = 0.18f)))
+            Box(
+                Modifier.width(64.dp).height(48.dp).semantics { contentDescription = "Drag handle" },
+                contentAlignment = Alignment.Center,
+            ) {
+                Box(Modifier.width(36.dp).height(4.dp).clip(WntShapes.pill).background(c.text1.copy(alpha = 0.18f)))
+            }
         },
     ) {
         Column(Modifier.fillMaxWidth().navigationBarsPadding().padding(bottom = 16.dp), content = content)

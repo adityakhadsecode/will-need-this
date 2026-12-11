@@ -133,6 +133,8 @@ fun ItemDetailScreen(
     var menu by remember { mutableStateOf(false) }
     var pickingFolder by remember { mutableStateOf(false) }
     var editingNote by remember { mutableStateOf(false) }
+    var editingText by remember { mutableStateOf(false) }
+    var renaming by remember { mutableStateOf(false) }
     var addingTag by remember { mutableStateOf(false) }
     var tagSheet by remember { mutableStateOf<String?>(null) }
     var reminderSheet by remember { mutableStateOf(false) }
@@ -196,7 +198,15 @@ fun ItemDetailScreen(
                 .padding(start = Wnt.gutter, end = Wnt.gutter, top = 8.dp, bottom = 32.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            Hero(full, onOpen = if (canOpen) ({ ItemActions.open(context, item) }) else null)
+            Hero(
+                full,
+                onOpen = when {
+                    canOpen -> ({ ItemActions.open(context, item) })
+                    // A written note opens its editor: tapping the text is the natural way to fix it.
+                    item.type == ItemType.NOTE -> ({ editingText = true })
+                    else -> null
+                },
+            )
 
             item.processingStep?.let { step -> SpinnerLine("$step…") }
 
@@ -261,6 +271,16 @@ fun ItemDetailScreen(
                     onOpenFolder(folder.id)
                 })
             }
+            if (item.type == ItemType.NOTE) {
+                SheetActionRow(R.drawable.ic_edit, "Edit note", onClick = {
+                    menu = false
+                    editingText = true
+                })
+            }
+            SheetActionRow(R.drawable.ic_edit, "Rename", detail = if (item.titleLocked) "Your title" else null, onClick = {
+                menu = false
+                renaming = true
+            })
             SheetActionRow(R.drawable.ic_share, "Share", onClick = {
                 menu = false
                 ItemActions.share(context, item)
@@ -317,6 +337,38 @@ fun ItemDetailScreen(
                 if (text.trim() != item.userNote.orEmpty().trim()) vm.setNote(text)
             },
             onDismiss = { editingNote = false },
+        )
+    }
+
+    if (editingText) {
+        TextEntryDialog(
+            title = "Edit note",
+            initial = item.sharedText.orEmpty(),
+            placeholder = "Write something",
+            confirmLabel = "Save",
+            singleLine = false,
+            capitalization = KeyboardCapitalization.Sentences,
+            onConfirm = { text ->
+                editingText = false
+                if (text.trim() != item.sharedText.orEmpty().trim()) vm.setText(text)
+            },
+            onDismiss = { editingText = false },
+        )
+    }
+
+    if (renaming) {
+        TextEntryDialog(
+            title = "Rename",
+            initial = item.title.orEmpty(),
+            placeholder = ItemText.title(item),
+            confirmLabel = "Save",
+            capitalization = KeyboardCapitalization.Sentences,
+            allowEmpty = true,
+            onConfirm = { text ->
+                renaming = false
+                if (text.trim() != item.title.orEmpty().trim()) vm.rename(text)
+            },
+            onDismiss = { renaming = false },
         )
     }
 
@@ -479,12 +531,13 @@ private fun Hero(full: ItemWithRelations, onOpen: (() -> Unit)?) {
             }
         }
     } else {
-        WntCard(onClick = onOpen) {
+        WntCard(onClick = onOpen, modifier = Modifier.fillMaxWidth()) {
             Pill(badge, icon = item.type.iconRes, style = PillStyle.Neutral)
             if (item.type == ItemType.NOTE && !item.sharedText.isNullOrBlank()) {
-                SelectionContainer {
-                    Text(item.sharedText, style = WntType.body, color = c.text1, modifier = Modifier.padding(top = 12.dp))
+                if (item.titleLocked && !item.title.isNullOrBlank()) {
+                    Text(item.title, style = WntType.title, color = c.text1, modifier = Modifier.padding(top = 12.dp))
                 }
+                Text(item.sharedText, style = WntType.body, color = c.text1, modifier = Modifier.padding(top = 12.dp))
             } else {
                 Text(ItemText.title(item), style = WntType.title, color = c.text1, maxLines = 4, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 12.dp))
             }
@@ -531,12 +584,17 @@ private fun VoiceCard(
 ) {
     val c = Wnt.colors
     WntCard {
-        CardHeader(if (notes.size > 1) "Your voice notes" else "Your voice note", accent = true) {
-            Text("whisper.cpp · local", style = WntType.mono, color = c.text3)
-        }
+        CardHeader(
+            when {
+                notes.size > 1 -> "Your voice notes"
+                notes.size == 1 -> "Your voice note"
+                else -> "Add a voice note"
+            },
+            accent = true,
+        )
         if (notes.isEmpty()) {
             Text(
-                "Say what this is for, or where it should go. It's transcribed on this phone and the AI files it again.",
+                "Say what this is for, or where it should go. It's turned into text on this phone and the AI files it again.",
                 style = WntType.body,
                 color = c.text2,
                 modifier = Modifier.padding(top = 8.dp),
@@ -817,7 +875,7 @@ private fun ReelTranscriptCard(
             if (status == MediaTranscriptStatus.DONE && transcript != null) {
                 TextAction("Copy") { onCopy(transcript) }
             } else {
-                Text("whisper.cpp · local", style = WntType.mono, color = c.text3)
+                Text("on this phone", style = WntType.meta, color = c.text3)
             }
         }
         Column(Modifier.padding(top = 10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {

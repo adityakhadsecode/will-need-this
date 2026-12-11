@@ -262,7 +262,7 @@ class SettingsViewModel @Inject constructor(
             settingsRepo.setProvider(ProviderId.ENDPOINT)
             _keyError.value = null
             _canSaveUnverified.value = false
-            _message.value = "${config.displayName} saved. Type the model id under Reasoning model."
+            _message.value = "${config.displayName} saved. Type the model id under AI model."
         }
     }
 

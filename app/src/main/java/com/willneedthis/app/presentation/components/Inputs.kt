@@ -25,7 +25,9 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Icon
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.material3.Text
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
@@ -103,7 +105,7 @@ fun SearchField(
                         keyboardActions = KeyboardActions(onSearch = { onSubmit?.invoke() }),
                         modifier = Modifier.fillMaxWidth(),
                         decorationBox = { inner ->
-                            if (value.isEmpty()) Text(placeholder, style = WntType.body, color = c.text3, maxLines = 1)
+                            if (value.isEmpty()) Text(placeholder, style = WntType.body, color = c.text3, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             inner()
                         },
                     )
@@ -115,12 +117,13 @@ fun SearchField(
                 R.drawable.ic_close,
                 contentDescription = "Clear search",
                 onClick = { onValueChange("") },
+                // 32dp circle inside a 48dp touch target
+                modifier = Modifier.minimumInteractiveComponentSize(),
                 size = 32.dp,
                 bordered = false,
                 background = c.surface2,
                 tint = c.text2,
             )
-            Box(Modifier.width(if (showMic) 6.dp else 0.dp))
         }
         if (showMic) MicButton(voice, onMic)
     }
