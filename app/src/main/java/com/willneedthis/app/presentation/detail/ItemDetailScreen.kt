@@ -77,6 +77,10 @@ import com.willneedthis.app.presentation.components.ItemText
 import com.willneedthis.app.presentation.components.Pill
 import com.willneedthis.app.presentation.components.PillStyle
 import com.willneedthis.app.presentation.components.PlayButton
+import com.willneedthis.app.presentation.components.PrimaryButton
+import com.willneedthis.app.presentation.components.GooeyDots
+import com.willneedthis.app.presentation.components.HighlightedText
+import com.willneedthis.app.presentation.components.AiPanel
 import com.willneedthis.app.presentation.components.SheetActionRow
 import com.willneedthis.app.presentation.components.SpinnerLine
 import com.willneedthis.app.presentation.components.TextEntryDialog
@@ -156,29 +160,28 @@ fun ItemDetailScreen(
             Modifier
                 .fillMaxWidth()
                 .statusBarsPadding()
-                .padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 8.dp),
+                .padding(horizontal = Wnt.gutter)
+                .height(56.dp),
             verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            IconCircleButton(R.drawable.ic_back, contentDescription = "Back", onClick = onBack, size = 44.dp)
-            Text("Saved Item", style = WntType.headline, color = c.text1, maxLines = 1, modifier = Modifier.weight(1f).padding(horizontal = 12.dp))
+            IconCircleButton(R.drawable.ic_back, contentDescription = "Back", onClick = onBack)
+            Box(Modifier.weight(1f))
             if (item != null && canOpen) {
-                Pill(
+                PrimaryButton(
                     item.type.openLabel,
                     icon = R.drawable.ic_open_in_new,
-                    style = PillStyle.AccentSolid,
-                    textStyle = WntType.buttonSmall,
-                    height = 44.dp,
                     onClick = { ItemActions.open(context, item) },
-                    modifier = Modifier.padding(end = 8.dp),
+                    height = 40.dp,
                 )
             }
             if (item != null) {
-                IconCircleButton(R.drawable.ic_more_vert, contentDescription = "More options", onClick = { menu = true }, size = 44.dp)
+                IconCircleButton(R.drawable.ic_more_vert, contentDescription = "More options", onClick = { menu = true })
             }
         }
 
         if (full == null || item == null) {
-            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+            Column(Modifier.padding(horizontal = Wnt.gutter, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 ItemCardSkeleton()
                 ItemCardSkeleton()
             }
@@ -190,8 +193,8 @@ fun ItemDetailScreen(
                 .weight(1f)
                 .verticalScroll(rememberScrollState())
                 .navigationBarsPadding()
-                .padding(start = 16.dp, end = 16.dp, top = 6.dp, bottom = 28.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp),
+                .padding(start = Wnt.gutter, end = Wnt.gutter, top = 8.dp, bottom = 32.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             Hero(full, onOpen = if (canOpen) ({ ItemActions.open(context, item) }) else null)
 
@@ -382,7 +385,7 @@ fun ItemDetailScreen(
                 TextButton(onClick = {
                     pickingDate = false
                     pickedDate = dateState.selectedDateMillis?.let { Instant.ofEpochMilli(it).atZone(ZoneOffset.UTC).toLocalDate() }
-                }) { Text("Next", color = c.accent) }
+                }) { Text("Next", color = c.text1) }
             },
             dismissButton = { TextButton(onClick = { pickingDate = false }) { Text("Cancel", color = c.text2) } },
         ) {
@@ -406,7 +409,7 @@ fun ItemDetailScreen(
                         pickedDate = null
                         vm.setReminder(at)
                     }
-                }) { Text("Set reminder", color = c.accent) }
+                }) { Text("Set reminder", color = c.text1) }
             },
             dismissButton = { TextButton(onClick = { pickedDate = null }) { Text("Cancel", color = c.text2) } },
         )
@@ -441,7 +444,7 @@ private fun Hero(full: ItemWithRelations, onOpen: (() -> Unit)?) {
         Box(
             Modifier
                 .fillMaxWidth()
-                .height(if (item.type == ItemType.IMAGE) 280.dp else 196.dp)
+                .height(if (item.type == ItemType.IMAGE) 280.dp else 184.dp)
                 .then(if (onOpen != null) Modifier.pressable(onClick = onOpen) else Modifier)
                 .clip(WntShapes.card)
                 .background(c.surface2),
@@ -452,33 +455,32 @@ private fun Hero(full: ItemWithRelations, onOpen: (() -> Unit)?) {
                     .fillMaxSize()
                     .background(
                         Brush.verticalGradient(
-                            0f to Color.Black.copy(alpha = 0.28f),
-                            0.4f to Color.Transparent,
-                            1f to Color.Black.copy(alpha = 0.84f),
+                            0f to Color.Transparent,
+                            0.3f to Color.Transparent,
+                            1f to Color.Black.copy(alpha = 0.72f),
                         ),
                     ),
             )
-            Row(
+            Pill(badge, icon = item.type.iconRes, style = PillStyle.White, modifier = Modifier.align(Alignment.TopStart).padding(16.dp))
+            Column(
                 Modifier
-                    .align(Alignment.TopStart)
-                    .padding(12.dp)
-                    .clip(WntShapes.pill)
-                    .background(Color.Black.copy(alpha = 0.45f))
-                    .padding(horizontal = 12.dp, vertical = 6.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    .align(Alignment.BottomStart)
+                    .padding(start = 20.dp, end = 20.dp, bottom = 16.dp),
+                verticalArrangement = Arrangement.spacedBy(2.dp),
             ) {
-                Icon(painterResource(item.type.iconRes), contentDescription = null, tint = Color.White, modifier = Modifier.size(15.dp))
-                Text(badge, style = WntType.meta, color = Color.White, maxLines = 1)
-            }
-            Column(Modifier.align(Alignment.BottomStart).padding(16.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text(byline, style = WntType.meta, color = Color.White.copy(alpha = 0.82f), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text(ItemText.title(item), style = WntType.title, color = Color.White, maxLines = 3, overflow = TextOverflow.Ellipsis)
+                Text(byline, style = WntType.meta, color = Color.White.copy(alpha = 0.85f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(
+                    ItemText.title(item),
+                    style = WntType.title.copy(fontSize = WntType.title.fontSize * 0.9f, lineHeight = WntType.title.lineHeight * 0.92f),
+                    color = Color.White,
+                    maxLines = 3,
+                    overflow = TextOverflow.Ellipsis,
+                )
             }
         }
     } else {
         WntCard(onClick = onOpen) {
-            Pill(badge, icon = item.type.iconRes, style = PillStyle.Neutral, height = 30.dp)
+            Pill(badge, icon = item.type.iconRes, style = PillStyle.Neutral)
             if (item.type == ItemType.NOTE && !item.sharedText.isNullOrBlank()) {
                 SelectionContainer {
                     Text(item.sharedText, style = WntType.body, color = c.text1, modifier = Modifier.padding(top = 12.dp))
@@ -492,10 +494,10 @@ private fun Hero(full: ItemWithRelations, onOpen: (() -> Unit)?) {
 }
 
 @Composable
-private fun CardHeader(text: String, accent: Boolean, trailing: @Composable () -> Unit = {}) {
+private fun CardHeader(text: String, @Suppress("UNUSED_PARAMETER") accent: Boolean = false, trailing: @Composable () -> Unit = {}) {
     val c = Wnt.colors
     Row(Modifier.fillMaxWidth().heightIn(min = 24.dp), verticalAlignment = Alignment.CenterVertically) {
-        Text(text.uppercase(), style = WntType.sectionLabel, color = if (accent) c.accent else c.text3, modifier = Modifier.weight(1f))
+        Text(text, style = WntType.sectionLabel, color = c.text2, modifier = Modifier.weight(1f))
         trailing()
     }
 }
@@ -505,12 +507,12 @@ private fun TextAction(text: String, onClick: () -> Unit) {
     val c = Wnt.colors
     Text(
         text,
-        style = WntType.bodyStrong,
-        color = c.accent,
+        style = WntType.buttonSmall,
+        color = c.text1,
         modifier = Modifier
             .clip(WntShapes.pill)
             .rowClickable(onClick)
-            .padding(horizontal = 6.dp, vertical = 4.dp),
+            .padding(horizontal = 8.dp, vertical = 6.dp),
     )
 }
 
@@ -530,7 +532,7 @@ private fun VoiceCard(
     val c = Wnt.colors
     WntCard {
         CardHeader(if (notes.size > 1) "Your voice notes" else "Your voice note", accent = true) {
-            Text("whisper.cpp · local", style = WntType.monoSmall, color = c.text3)
+            Text("whisper.cpp · local", style = WntType.mono, color = c.text3)
         }
         if (notes.isEmpty()) {
             Text(
@@ -568,7 +570,7 @@ private fun VoiceNoteBlock(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(14.dp),
         ) {
-            PlayButton(playing = active && player.isPlaying, onClick = { onToggle(note) }, size = 54.dp)
+            PlayButton(playing = active && player.isPlaying, onClick = { onToggle(note) }, size = 48.dp)
             Waveform(
                 levels = note.waveformLevels,
                 progress = if (active) player.progress else 0f,
@@ -590,6 +592,12 @@ private fun VoiceNoteBlock(
             Text(Formatters.duration(note.durationMs), style = WntType.mono, color = c.text3)
         }
     }
+    if (note.transcriptStatus == TranscriptStatus.DONE && !note.transcript.isNullOrBlank()) {
+        SelectionContainer {
+            HighlightedText(note.transcript.trim(), modifier = Modifier.padding(top = 12.dp))
+        }
+        return
+    }
     Column(
         Modifier
             .padding(top = 14.dp)
@@ -600,9 +608,7 @@ private fun VoiceNoteBlock(
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         when (note.transcriptStatus) {
-            TranscriptStatus.DONE -> SelectionContainer {
-                Text("“${note.transcript.orEmpty().trim()}”", style = WntType.body, color = c.text1)
-            }
+            TranscriptStatus.DONE -> Text("No speech was heard in this recording.", style = WntType.body, color = c.text3)
             TranscriptStatus.EMPTY -> Text("No speech was heard in this recording.", style = WntType.body, color = c.text3)
             TranscriptStatus.PENDING, TranscriptStatus.NO_MODEL, TranscriptStatus.FAILED -> when {
                 transcribingNow -> SpinnerLine("Transcribing on this phone…")
@@ -669,9 +675,9 @@ private fun AiCard(
     val item = full.item
     val organizing = item.processingStep == ProcessingStep.ORGANIZING
     WntCard {
-        CardHeader("AI organization · BYOK", accent = false) {
+        CardHeader("Filed by your AI") {
             when {
-                organizing -> CircularProgressIndicator(color = c.accent, strokeWidth = 2.dp, modifier = Modifier.size(16.dp))
+                organizing -> GooeyDots(color = c.text2, dot = 4.dp)
                 aiReady -> TextAction("Re-run", onRerun)
             }
         }
@@ -692,21 +698,19 @@ private fun AiCard(
             Pill(
                 full.folder?.name ?: "Unsorted",
                 icon = R.drawable.ic_folder,
-                style = if (full.folder != null) PillStyle.Accent else PillStyle.Neutral,
-                textStyle = WntType.chip,
+                style = if (full.folder != null) PillStyle.Accent else PillStyle.Raised,
                 height = 40.dp,
                 onClick = onPickFolder,
                 modifier = Modifier.padding(start = 12.dp),
             )
         }
 
-        WntDivider(Modifier.padding(vertical = 14.dp))
-
-        Text("Extracted intent", style = WntType.body, color = c.text2)
         val intent = item.aiIntent ?: item.aiAction
-        Column(Modifier.padding(top = 4.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Column(Modifier.padding(top = 14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             when {
-                intent != null -> SelectionContainer { Text(intent, style = WntType.body, color = c.text1) }
+                intent != null -> AiPanel(label = "What it's for") {
+                    SelectionContainer { Text(intent, style = WntType.intent, color = c.onAi) }
+                }
                 organizing -> SpinnerLine("Organizing with AI…")
                 !aiReady -> {
                     Text("Add an AI key in Settings and a folder, intent and tags get filled in for you.", style = WntType.body, color = c.text3)
@@ -729,15 +733,15 @@ private fun AiCard(
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             full.tagNames.forEach { tag ->
-                Pill("#$tag", style = PillStyle.Neutral, textStyle = WntType.chip, height = 36.dp, onClick = { onTag(tag) })
+                Pill("#$tag", style = PillStyle.Raised, height = 36.dp, onClick = { onTag(tag) })
             }
-            Pill("Tag", icon = R.drawable.ic_add, style = PillStyle.Dashed, textStyle = WntType.chip, height = 36.dp, onClick = onAddTag)
+            Pill("Tag", icon = R.drawable.ic_add, style = PillStyle.Dashed, height = 36.dp, onClick = onAddTag)
         }
 
         item.aiModel?.let { model ->
             Text(
-                "Organized by ${Formatters.modelName(model)}",
-                style = WntType.caption,
+                "filed by ${Formatters.modelName(model)}",
+                style = WntType.mono,
                 color = c.text3,
                 modifier = Modifier.padding(top = 12.dp),
             )
@@ -759,7 +763,7 @@ private fun ReminderRow(at: Long?, onClick: () -> Unit, modifier: Modifier = Mod
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        Icon(painterResource(R.drawable.ic_bell), contentDescription = null, tint = if (at != null) c.accent else c.text3, modifier = Modifier.size(20.dp))
+        Icon(painterResource(R.drawable.ic_bell), contentDescription = null, tint = if (at != null) c.text1 else c.text3, modifier = Modifier.size(20.dp))
         if (at != null) {
             Text("Reminder · ${Formatters.dayAndTime(at)}", style = WntType.bodyStrong, color = c.text1, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text(if (upcoming) "Active" else "Done", style = WntType.bodySmall, color = c.text2)
@@ -809,11 +813,11 @@ private fun ReelTranscriptCard(
     val status = item.mediaTranscriptStatus
     val transcript = item.mediaTranscript?.trim()?.takeIf { it.isNotEmpty() }
     WntCard {
-        CardHeader("Said in the reel", accent = status == MediaTranscriptStatus.DONE) {
+        CardHeader("What's said in the reel") {
             if (status == MediaTranscriptStatus.DONE && transcript != null) {
                 TextAction("Copy") { onCopy(transcript) }
             } else {
-                Text("whisper.cpp · local", style = WntType.monoSmall, color = c.text3)
+                Text("whisper.cpp · local", style = WntType.mono, color = c.text3)
             }
         }
         Column(Modifier.padding(top = 10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -885,8 +889,8 @@ private fun TranscriptText(text: String) {
     ) {
         SelectionContainer {
             Text(
-                "“$text”",
-                style = WntType.body,
+                text,
+                style = WntType.intent,
                 color = c.text1,
                 maxLines = if (expanded || !long) Int.MAX_VALUE else 6,
                 overflow = TextOverflow.Ellipsis,

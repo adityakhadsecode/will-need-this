@@ -1,13 +1,9 @@
 package com.willneedthis.app.presentation.vault
 
-import android.content.ClipData
-import android.content.ClipboardManager
-import android.content.Context
-import android.widget.Toast
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
+import androidx.annotation.DrawableRes
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -29,7 +25,6 @@ import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Icon
@@ -42,12 +37,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
@@ -72,6 +65,7 @@ import com.willneedthis.app.presentation.components.InnerTextField
 import com.willneedthis.app.presentation.components.ItemCard
 import com.willneedthis.app.presentation.components.ItemCardSkeleton
 import com.willneedthis.app.presentation.components.ItemGridTile
+import com.willneedthis.app.presentation.components.LogoMark
 import com.willneedthis.app.presentation.components.Pill
 import com.willneedthis.app.presentation.components.PillStyle
 import com.willneedthis.app.presentation.components.PrimaryButton
@@ -79,7 +73,9 @@ import com.willneedthis.app.presentation.components.SearchField
 import com.willneedthis.app.presentation.components.SectionLabel
 import com.willneedthis.app.presentation.components.SheetActionRow
 import com.willneedthis.app.presentation.components.WntBottomSheet
+import com.willneedthis.app.presentation.components.WntEaseOut
 import com.willneedthis.app.presentation.components.pressable
+import com.willneedthis.app.presentation.navigation.LocalNavBar
 import com.willneedthis.app.presentation.theme.Wnt
 import com.willneedthis.app.presentation.theme.WntShapes
 import com.willneedthis.app.presentation.theme.WntType
@@ -107,89 +103,91 @@ fun VaultScreen(
     val folders by vm.folders.collectAsStateWithLifecycle()
 
     var actionsFor by remember { mutableStateOf<ItemWithRelations?>(null) }
-    var showAdd by remember { mutableStateOf(false) }
+    var moveRequest by remember { mutableStateOf<ItemWithRelations?>(null) }
+    var deleteRequest by remember { mutableStateOf<ItemWithRelations?>(null) }
     var editingTags by remember { mutableStateOf(false) }
     var tagActions by remember { mutableStateOf<String?>(null) }
 
     val onMic = rememberMicAction(vm::onMic)
-    val pickFiles = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
-        if (uris.isNotEmpty()) context.startActivity(CaptureActivity.forFiles(context, uris))
-    }
     val grid = layout == VaultLayout.GRID
     val top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
+    val gutter = Wnt.gutter
+    val navSpace = LocalNavBar.current.space
 
     Box(Modifier.fillMaxSize().background(c.bg)) {
         LazyVerticalGrid(
             columns = GridCells.Fixed(if (grid) 2 else 1),
-            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = top + 10.dp, bottom = 104.dp),
+            contentPadding = PaddingValues(start = gutter, end = gutter, top = top, bottom = navSpace),
             verticalArrangement = Arrangement.spacedBy(12.dp),
             horizontalArrangement = Arrangement.spacedBy(12.dp),
             modifier = Modifier.fillMaxSize(),
         ) {
             item(key = "header", span = { GridItemSpan(maxLineSpan) }) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("Will Need This", style = WntType.display, color = c.text1, maxLines = 1, modifier = Modifier.weight(1f))
-                    SyncPill(sync, onClick = onOpenSettings)
-                    IconCircleButton(
-                        icon = if (grid) R.drawable.ic_view_agenda else R.drawable.ic_grid_view,
-                        contentDescription = if (grid) "Show as list" else "Show as grid",
-                        onClick = vm::toggleLayout,
-                        modifier = Modifier.padding(start = 8.dp),
-                        size = 44.dp,
+                Column {
+                    AppBar(sync = sync, grid = grid, onToggleLayout = vm::toggleLayout, onOpenSettings = onOpenSettings)
+                    Text("Vault", style = WntType.display, color = c.text1, modifier = Modifier.padding(top = 8.dp))
+                    Text(
+                        when (total) {
+                            0 -> "Nothing saved yet"
+                            1 -> "1 save"
+                            else -> "$total saves"
+                        },
+                        style = WntType.intent,
+                        color = c.text2,
+                        modifier = Modifier.padding(top = 4.dp),
                     )
-                }
-            }
-            item(key = "search", span = { GridItemSpan(maxLineSpan) }) {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     SearchField(
                         value = query,
                         onValueChange = vm::setQuery,
-                        placeholder = "Search notes, reels, transcripts…",
+                        placeholder = "Search notes, reels, transcripts",
                         voice = voice,
                         onMic = onMic,
+                        modifier = Modifier.padding(top = 20.dp),
                     )
                     voiceMessage?.let { message ->
-                        InlineNotice(message, actionLabel = "OK", onAction = vm::dismissVoiceMessage)
+                        InlineNotice(message, actionLabel = "OK", onAction = vm::dismissVoiceMessage, modifier = Modifier.padding(top = 8.dp))
                     }
-                }
-            }
-            item(key = "hashtags", span = { GridItemSpan(maxLineSpan) }) {
-                // The person's hashtags and the popular ones. Tap to filter, long-press for more.
-                LazyRow(
-                    modifier = Modifier.bleedHorizontally(16.dp),
-                    contentPadding = PaddingValues(horizontal = 16.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    item(key = "edit") {
-                        Pill(
-                            if (hashtags.isEmpty()) "Add hashtag" else "Edit",
-                            icon = if (hashtags.isEmpty()) R.drawable.ic_add else R.drawable.ic_edit,
-                            style = PillStyle.Dashed,
-                            textStyle = WntType.chip,
-                            height = 36.dp,
-                            onClick = { editingTags = true },
-                            contentDescription = null,
+                    // Your hashtags and the popular ones. Tap to filter, long-press for more.
+                    LazyRow(
+                        modifier = Modifier
+                            .padding(top = 12.dp)
+                            .bleedHorizontally(gutter),
+                        contentPadding = PaddingValues(horizontal = gutter),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        items(hashtags, key = { "tag-${it.tag}" }) { chip ->
+                            HashtagChipView(
+                                tag = chip.tag,
+                                selected = chip.tag == selectedTag,
+                                onClick = { vm.selectTag(chip.tag) },
+                                onLongClick = { tagActions = chip.tag },
+                            )
+                        }
+                        item(key = "edit") {
+                            Pill(
+                                if (hashtags.isEmpty()) "Add hashtag" else "Edit",
+                                icon = R.drawable.ic_add,
+                                style = PillStyle.Dashed,
+                                height = 36.dp,
+                                onClick = { editingTags = true },
+                            )
+                        }
+                    }
+                    val count = items?.size ?: total
+                    val tag = selectedTag
+                    when {
+                        query.isNotBlank() -> SectionLabel("Results", count = count, trailing = "Clear", trailingIcon = R.drawable.ic_close, onTrailing = { vm.setQuery("") }, modifier = Modifier.padding(top = 24.dp))
+                        tag != null -> SectionLabel("#$tag", count = count, trailing = "Clear", trailingIcon = R.drawable.ic_close, onTrailing = { vm.selectTag(null) }, modifier = Modifier.padding(top = 24.dp))
+                        else -> SectionLabel(
+                            "Recent",
+                            count = total,
+                            trailing = if (newestFirst) "Newest" else "Oldest",
+                            trailingIcon = R.drawable.ic_chevron_down,
+                            onTrailing = vm::toggleSort,
+                            modifier = Modifier.padding(top = 24.dp),
                         )
                     }
-                    items(hashtags, key = { "tag-${it.tag}" }) { chip ->
-                        HashtagPill(
-                            tag = chip.tag,
-                            selected = chip.tag == selectedTag,
-                            onClick = { vm.selectTag(chip.tag) },
-                            onLongClick = { tagActions = chip.tag },
-                        )
-                    }
                 }
-            }
-            item(key = "label", span = { GridItemSpan(maxLineSpan) }) {
-                val count = items?.size ?: total
-                val tag = selectedTag
-                val label = when {
-                    query.isNotBlank() -> "Results · $count"
-                    tag != null -> "#$tag · $count"
-                    else -> "Recent captures · $total"
-                }
-                SectionLabel(label, trailing = if (newestFirst) "Newest" else "Oldest", onTrailing = vm::toggleSort, modifier = Modifier.padding(top = 2.dp))
             }
 
             val list = items
@@ -199,9 +197,9 @@ fun VaultScreen(
                     EmptyState(
                         icon = R.drawable.ic_bookmark_filled,
                         title = "Save anything you'll need later",
-                        body = "In Instagram, YouTube, your browser or gallery, tap Share and pick Will Need This. Add a note or say what it's for, and it gets filed for you.",
+                        body = "In Instagram, YouTube, your browser or gallery, tap Share and pick Will Need This. Say what it's for, and it gets filed for you.",
                         actionLabel = "Add something now",
-                        onAction = { showAdd = true },
+                        onAction = { context.startActivity(CaptureActivity.forQuickCapture(context)) },
                     )
                 }
                 list.isEmpty() -> item(key = "no-results", span = { GridItemSpan(maxLineSpan) }) {
@@ -214,7 +212,7 @@ fun VaultScreen(
                             else -> "Nothing tagged #$tag yet"
                         },
                         body = if (query.isNotBlank()) {
-                            "Search looks at titles, notes, voice-note and reel transcripts and text in screenshots. For questions in your own words, try Ask AI."
+                            "Search looks at titles, notes, voice-note and reel transcripts and text in screenshots. For questions in your own words, try Ask."
                         } else {
                             "Saves get a hashtag when the AI files them, or when you add it on a save's page."
                         },
@@ -231,7 +229,12 @@ fun VaultScreen(
                     )
                 }
                 grid -> items(list, key = { it.item.id }) { full ->
-                    ItemGridTile(full, onClick = { onOpenItem(full.item.id) }, onLongClick = { actionsFor = full })
+                    ItemGridTile(
+                        full,
+                        onClick = { onOpenItem(full.item.id) },
+                        onLongClick = { actionsFor = full },
+                        modifier = Modifier.animateItem(),
+                    )
                 }
                 else -> items(list, key = { it.item.id }) { full ->
                     ItemCard(
@@ -240,12 +243,13 @@ fun VaultScreen(
                         onClick = { onOpenItem(full.item.id) },
                         onToggleVoice = vm::toggleVoiceNote,
                         onLongClick = { actionsFor = full },
+                        onMove = { moveRequest = full },
+                        onDelete = { deleteRequest = full },
+                        modifier = Modifier.animateItem(),
                     )
                 }
             }
         }
-
-        AddButton(onClick = { showAdd = true }, modifier = Modifier.align(Alignment.BottomEnd).padding(end = 16.dp, bottom = 18.dp))
     }
 
     ItemActionsHost(
@@ -255,34 +259,13 @@ fun VaultScreen(
         onMove = vm::moveToFolder,
         onCreateFolderAndMove = vm::createFolderAndMove,
         onDelete = vm::delete,
+        moveRequest = moveRequest,
+        deleteRequest = deleteRequest,
+        onRequestHandled = {
+            moveRequest = null
+            deleteRequest = null
+        },
     )
-
-    if (showAdd) {
-        WntBottomSheet(onDismiss = { showAdd = false }) {
-            Text("Add to your vault", style = WntType.title, color = c.text1, modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp))
-            SheetActionRow(R.drawable.ic_paste, "Paste a link", detail = "From your clipboard", onClick = {
-                showAdd = false
-                val text = clipboardText(context)
-                if (text.isNullOrBlank()) {
-                    Toast.makeText(context, "Your clipboard is empty", Toast.LENGTH_SHORT).show()
-                } else {
-                    context.startActivity(CaptureActivity.forText(context, text))
-                }
-            })
-            SheetActionRow(R.drawable.ic_mic, "Record a voice memo", detail = "Transcribed on this phone", onClick = {
-                showAdd = false
-                context.startActivity(CaptureActivity.forRecording(context))
-            })
-            SheetActionRow(R.drawable.ic_upload_file, "Choose photos or files", detail = "Screenshots, PDFs, audio, video", onClick = {
-                showAdd = false
-                pickFiles.launch(arrayOf("*/*"))
-            })
-            SheetActionRow(R.drawable.ic_note, "Write a note", onClick = {
-                showAdd = false
-                context.startActivity(CaptureActivity.forNote(context))
-            })
-        }
-    }
 
     if (editingTags) {
         HashtagSheet(
@@ -308,26 +291,73 @@ fun VaultScreen(
     }
 }
 
-/** A hashtag on the Vault row; the picked one is inverted and shows that tapping clears it. */
+/** Mark, wordmark, a quiet sync line, and the list/grid switch. */
 @Composable
-private fun HashtagPill(tag: String, selected: Boolean, onClick: () -> Unit, onLongClick: () -> Unit) {
+private fun AppBar(sync: SyncBadge, grid: Boolean, onToggleLayout: () -> Unit, onOpenSettings: () -> Unit) {
     val c = Wnt.colors
     Row(
+        Modifier.fillMaxWidth().height(56.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        LogoMark(size = 36.dp)
+        Text("Will Need This", style = WntType.wordmark, color = c.text1, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+        SyncLine(sync, onClick = onOpenSettings)
+        IconCircleButton(
+            icon = if (grid) R.drawable.ic_view_agenda else R.drawable.ic_grid_view,
+            contentDescription = if (grid) "Show as list" else "Show as grid",
+            onClick = onToggleLayout,
+            size = 40.dp,
+        )
+    }
+}
+
+@Composable
+private fun SyncLine(state: SyncBadge, onClick: () -> Unit) {
+    val c = Wnt.colors
+    val (icon, label, color) = when (state) {
+        SyncBadge.SYNCED -> Triple(R.drawable.ic_cloud_ok, "synced", c.text3)
+        SyncBadge.SYNCING -> Triple(R.drawable.ic_cloud_sync, "syncing", c.text3)
+        SyncBadge.NOT_SYNCED -> Triple(R.drawable.ic_cloud_sync, "not synced", c.text3)
+        SyncBadge.FAILED -> Triple(R.drawable.ic_error, "sync failed", c.danger)
+        SyncBadge.LOCAL_ONLY -> Triple(R.drawable.ic_cloud_off, "on this phone", c.text3)
+    }
+    SyncLineContent(icon, label, color, onClick)
+}
+
+@Composable
+private fun SyncLineContent(@DrawableRes icon: Int, label: String, color: Color, onClick: () -> Unit) {
+    Row(
+        Modifier
+            .clip(WntShapes.pill)
+            .pressable(onClick = onClick)
+            .heightIn(min = 40.dp)
+            .padding(horizontal = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        Icon(painterResource(icon), contentDescription = null, tint = color, modifier = Modifier.size(16.dp))
+        Text(label, style = WntType.mono, color = color, maxLines = 1)
+    }
+}
+
+/** A hashtag on the Vault row: the picked one turns brand green; tap it again to clear. */
+@Composable
+private fun HashtagChipView(tag: String, selected: Boolean, onClick: () -> Unit, onLongClick: () -> Unit) {
+    val c = Wnt.colors
+    val bg by animateColorAsState(if (selected) c.brand else c.surface2, tween(220, easing = WntEaseOut), label = "tag-bg")
+    val fg by animateColorAsState(if (selected) c.onBrand else c.text2, tween(220, easing = WntEaseOut), label = "tag-fg")
+    Box(
         Modifier
             .pressable(role = Role.Tab, onLongClick = onLongClick, onClick = onClick)
             .height(36.dp)
             .clip(WntShapes.pill)
-            .background(if (selected) c.text1 else Color.Transparent)
-            .border(1.dp, if (selected) Color.Transparent else c.borderStrong, WntShapes.pill)
-            .padding(start = 14.dp, end = if (selected) 10.dp else 14.dp)
+            .background(bg)
+            .padding(horizontal = 16.dp)
             .semantics { this.selected = selected },
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        contentAlignment = Alignment.Center,
     ) {
-        Text("#$tag", style = WntType.chip, color = if (selected) c.bg else c.text2, maxLines = 1)
-        if (selected) {
-            Icon(painterResource(R.drawable.ic_close), contentDescription = "Show everything", tint = c.bg, modifier = Modifier.size(15.dp))
-        }
+        Text("#$tag", style = WntType.chip, color = fg, maxLines = 1)
     }
 }
 
@@ -351,12 +381,12 @@ private fun HashtagSheet(
         Text("Hashtags on your Vault", style = WntType.title, color = c.text1, modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp))
         Text(
             "Tap one on the Vault to see its saves. The most used hashtags show up on their own; add your own or remove any of them.",
-            style = WntType.caption,
-            color = c.text3,
+            style = WntType.bodySmall,
+            color = c.text2,
             modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp),
         )
         Row(
-            Modifier.padding(horizontal = 20.dp, vertical = 10.dp),
+            Modifier.padding(horizontal = 20.dp, vertical = 12.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
@@ -369,7 +399,7 @@ private fun HashtagSheet(
                 keyboardActions = KeyboardActions(onDone = { add() }),
                 modifier = Modifier.weight(1f),
             )
-            PrimaryButton("Add", onClick = add, enabled = cleanHashtag(input).isNotEmpty(), height = 50.dp)
+            PrimaryButton("Add", onClick = add, enabled = cleanHashtag(input).isNotEmpty())
         }
         if (chips.isEmpty()) {
             Text(
@@ -382,7 +412,7 @@ private fun HashtagSheet(
         LazyColumn(Modifier.fillMaxWidth().heightIn(max = 420.dp)) {
             items(chips, key = { it.tag }) { chip ->
                 Row(
-                    Modifier.fillMaxWidth().heightIn(min = 54.dp).padding(start = 20.dp, end = 12.dp),
+                    Modifier.fillMaxWidth().heightIn(min = 60.dp).padding(start = 20.dp, end = 12.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Column(Modifier.weight(1f)) {
@@ -400,7 +430,7 @@ private fun HashtagSheet(
                         R.drawable.ic_close,
                         contentDescription = "Remove #${chip.tag}",
                         onClick = { onRemove(chip.tag) },
-                        size = 38.dp,
+                        size = 40.dp,
                         bordered = false,
                         background = c.surface2,
                     )
@@ -408,39 +438,4 @@ private fun HashtagSheet(
             }
         }
     }
-}
-
-@Composable
-private fun SyncPill(state: SyncBadge, onClick: () -> Unit) {
-    when (state) {
-        SyncBadge.SYNCED -> Pill("Synced", icon = R.drawable.ic_cloud_done, style = PillStyle.Success, height = 38.dp, textStyle = WntType.chip, onClick = onClick)
-        SyncBadge.SYNCING -> Pill("Syncing", icon = R.drawable.ic_cloud_sync, style = PillStyle.Neutral, height = 38.dp, textStyle = WntType.chip, onClick = onClick)
-        SyncBadge.NOT_SYNCED -> Pill("Not synced", icon = R.drawable.ic_cloud_sync, style = PillStyle.Neutral, height = 38.dp, textStyle = WntType.chip, onClick = onClick)
-        SyncBadge.FAILED -> Pill("Sync failed", icon = R.drawable.ic_error, style = PillStyle.Accent, height = 38.dp, textStyle = WntType.chip, onClick = onClick)
-        SyncBadge.LOCAL_ONLY -> Pill("On device", icon = R.drawable.ic_cloud_off, style = PillStyle.Neutral, height = 38.dp, textStyle = WntType.chip, onClick = onClick)
-    }
-}
-
-@Composable
-private fun AddButton(onClick: () -> Unit, modifier: Modifier = Modifier) {
-    val c = Wnt.colors
-    Box(
-        modifier = modifier
-            .pressable(onClick = onClick)
-            .shadow(10.dp, CircleShape, ambientColor = c.accent, spotColor = c.accent)
-            .size(58.dp)
-            .clip(CircleShape)
-            .background(c.accent)
-            .semantics { contentDescription = "Add to vault" },
-        contentAlignment = Alignment.Center,
-    ) {
-        Icon(painterResource(R.drawable.ic_add), contentDescription = null, tint = c.accentFg, modifier = Modifier.size(28.dp))
-    }
-}
-
-private fun clipboardText(context: Context): String? {
-    val clipboard = context.getSystemService(ClipboardManager::class.java) ?: return null
-    val clip: ClipData = clipboard.primaryClip ?: return null
-    if (clip.itemCount == 0) return null
-    return clip.getItemAt(0).coerceToText(context)?.toString()
 }

@@ -11,6 +11,7 @@ import com.willneedthis.app.core.database.entities.ItemWithRelations
 import com.willneedthis.app.core.database.entities.VoiceNoteEntity
 import com.willneedthis.app.data.repository.FolderRepository
 import com.willneedthis.app.data.repository.ItemRepository
+import com.willneedthis.app.presentation.components.folderTones
 import com.willneedthis.app.presentation.navigation.CollectionRoute
 import com.willneedthis.app.work.WorkScheduler
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -18,6 +19,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
@@ -55,6 +57,11 @@ class CollectionViewModel @Inject constructor(
 
     val folders: StateFlow<List<FolderEntity>> =
         folderRepo.observeAll().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    /** The shown folder's smoke colour, matching its tile; null until both have loaded. */
+    val folderTone: StateFlow<Int?> =
+        combine(folder, folders) { shown, all -> shown?.let { folderTones(all)[it.id] } }
+            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
     val aiReady: StateFlow<Boolean> =
         ai.chatTargetFlow.map { it != null }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), false)

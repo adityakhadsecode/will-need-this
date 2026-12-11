@@ -9,6 +9,7 @@ import com.willneedthis.app.data.repository.FolderMatcher
 import com.willneedthis.app.data.repository.FolderRepository
 import com.willneedthis.app.data.repository.ItemRepository
 import com.willneedthis.app.domain.model.ItemType
+import com.willneedthis.app.presentation.components.folderTones
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -25,6 +26,8 @@ import javax.inject.Inject
 /** One tile in the folder grid. */
 data class FolderTile(
     val folder: FolderEntity,
+    /** Smoke colour, from [folderTones]. */
+    val tone: Int,
     val count: Int,
     /** Up to two images for the collage (local files first, then remote thumbnails). */
     val images: List<Any>,
@@ -51,12 +54,15 @@ class FoldersViewModel @Inject constructor(
         combine(folderRepo.observeWithCounts(), repo.observePreviews(), _query) { folders, previews, query ->
             val byFolder = previews.filter { it.folderId != null }.groupBy { it.folderId }
             val latestFolder = previews.firstOrNull { it.folderId != null }?.folderId
+            // From every folder, before the filter, so a colour doesn't change while searching.
+            val tones = folderTones(folders.map { it.folder })
             folders
                 .filter { query.isBlank() || matches(it.folder.name, query) }
                 .map { row ->
                     val rows = byFolder[row.folder.id].orEmpty()
                     FolderTile(
                         folder = row.folder,
+                        tone = tones[row.folder.id] ?: 0,
                         count = row.itemCount,
                         images = rows.asSequence().mapNotNull { it.imageModel() }.take(2).toList(),
                         dominantType = rows.groupingBy { it.type }.eachCount().maxByOrNull { it.value }?.key,

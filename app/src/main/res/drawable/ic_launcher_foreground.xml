@@ -1,16 +1,22 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Bookmark with a voice-note waveform cut through it. Even-odd fill makes the bars
-     holes, so the same drawable works as the themed (monochrome) icon. -->
+<!-- Logo A, "voice bookmark": five voice-level bars whose ends trace a bookmark's notch.
+     Stroked with round caps; the same drawable serves as the themed (monochrome) icon. -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="108dp"
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
-    <path
-        android:fillColor="#FFFAF8F5"
-        android:fillType="evenOdd"
-        android:pathData="M43,27 H65 A6.5,6.5 0 0 1 71.5,33.5 V81 L54,70 L36.5,81 V33.5 A6.5,6.5 0 0 1 43,27 Z
-            M45.1,45.9 A1.9,1.9 0 0 1 48.9,45.9 V52.1 A1.9,1.9 0 0 1 45.1,52.1 Z
-            M52.1,40.9 A1.9,1.9 0 0 1 55.9,40.9 V57.1 A1.9,1.9 0 0 1 52.1,57.1 Z
-            M59.1,43.9 A1.9,1.9 0 0 1 62.9,43.9 V54.1 A1.9,1.9 0 0 1 59.1,54.1 Z" />
+    <group
+        android:pivotX="52"
+        android:pivotY="53"
+        android:scaleX="0.72"
+        android:scaleY="0.72"
+        android:translateX="2"
+        android:translateY="1">
+        <path
+            android:pathData="M31,28.5V82.5 M41.5,23.5V74.5 M52,26.5V63.5 M62.5,23.5V74.5 M73,28.5V82.5"
+            android:strokeWidth="7"
+            android:strokeColor="@color/ic_launcher_glyph"
+            android:strokeLineCap="round" />
+    </group>
 </vector>

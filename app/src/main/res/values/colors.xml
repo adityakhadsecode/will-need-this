@@ -1,5 +1,12 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <color name="wnt_bg">#FFFAF8F5</color>
-    <color name="ic_launcher_background">#FFDC4A2D</color>
+    <color name="wnt_bg">#FFFAFAFA</color>
+    <!-- Launcher icon: green voice-bookmark bars on the deep brand ink. -->
+    <color name="ic_launcher_background">#FF1C221F</color>
+    <color name="ic_launcher_glyph">#FFDEF2C2</color>
+    <!-- Launcher shortcuts: the same pair reversed, so they read as siblings of the app icon. -->
+    <color name="wnt_shortcut_bg">#FFDEF2C2</color>
+    <color name="wnt_shortcut_glyph">#FF1C221F</color>
+    <!-- Notification accent: mid green, readable in both light and dark shades. -->
+    <color name="wnt_notification">#FF527F61</color>
 </resources>

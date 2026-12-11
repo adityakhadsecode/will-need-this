@@ -154,7 +154,7 @@ class AudioRecorder @Inject constructor() {
         const val SAMPLE_RATE = WavFile.WHISPER_SAMPLE_RATE
         const val DEFAULT_MAX_MS = 120_000L
         private const val CHUNK_SAMPLES = SAMPLE_RATE / 20 // 50 ms
-        private const val LIVE_BARS = 28
+        private const val LIVE_BARS = 64
         private const val MIN_DURATION_MS = 400L
     }
 }

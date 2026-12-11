@@ -11,6 +11,7 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -36,7 +37,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
@@ -48,11 +48,13 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -65,6 +67,7 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.DialogProperties
 import androidx.core.net.toUri
@@ -86,7 +89,9 @@ import com.willneedthis.app.presentation.components.ChoiceRow
 import com.willneedthis.app.presentation.components.ConfirmDialog
 import com.willneedthis.app.presentation.components.IconCircleButton
 import com.willneedthis.app.presentation.components.InlineNotice
+import com.willneedthis.app.presentation.components.GooeyDots
 import com.willneedthis.app.presentation.components.InnerTextField
+import com.willneedthis.app.presentation.components.LiquidSegmented
 import com.willneedthis.app.presentation.components.Pill
 import com.willneedthis.app.presentation.components.PillStyle
 import com.willneedthis.app.presentation.components.PrimaryButton
@@ -102,11 +107,16 @@ import com.willneedthis.app.presentation.components.WntDivider
 import com.willneedthis.app.presentation.components.WntSwitch
 import com.willneedthis.app.presentation.components.pressable
 import com.willneedthis.app.presentation.components.rowClickable
+import com.willneedthis.app.presentation.navigation.LocalNavBar
+import com.willneedthis.app.presentation.theme.LocalThemeFade
 import com.willneedthis.app.presentation.theme.Wnt
 import com.willneedthis.app.presentation.theme.WntShapes
 import com.willneedthis.app.presentation.theme.WntType
 import com.willneedthis.app.presentation.util.Formatters
 import java.time.LocalDate
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 private val LANGUAGES = listOf(
     "auto" to "Auto-detect",
@@ -156,25 +166,26 @@ fun SettingsScreen(vm: SettingsViewModel = hiltViewModel()) {
             .background(c.bg)
             .imePadding()
             .verticalScroll(rememberScrollState())
-            .padding(start = 16.dp, end = 16.dp, top = top + 10.dp, bottom = 28.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp),
+            .padding(start = Wnt.gutter, end = Wnt.gutter, top = top, bottom = LocalNavBar.current.space),
     ) {
-        Text("Settings", style = WntType.display, color = c.text1)
+        Row(Modifier.fillMaxWidth().height(56.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text("Settings", style = WntType.headline, color = c.text1)
+        }
         if (s == null) return@Column
 
-        SectionLabel("AI provider · Bring your own key", modifier = Modifier.padding(top = 10.dp))
+        GroupLabel("AI provider", first = true)
         ProviderCard(vm, s)
 
-        SectionLabel("On-device speech · whisper.cpp", modifier = Modifier.padding(top = 14.dp))
+        GroupLabel("Speech on this phone")
         SpeechCard(vm, s)
 
-        SectionLabel("Cloud backup · Google Drive", modifier = Modifier.padding(top = 14.dp))
+        GroupLabel("Backup")
         DriveCard(vm, s)
 
-        Spacer(Modifier.height(6.dp))
-        ThemeCard(vm, s)
+        GroupLabel("Appearance")
+        AppearanceCard(vm, s)
 
-        SectionLabel("Your data", modifier = Modifier.padding(top = 14.dp))
+        GroupLabel("Your data")
         DataCard(vm)
 
         Text(
@@ -182,7 +193,7 @@ fun SettingsScreen(vm: SettingsViewModel = hiltViewModel()) {
             style = WntType.caption,
             color = c.text3,
             textAlign = TextAlign.Center,
-            modifier = Modifier.fillMaxWidth().padding(top = 18.dp),
+            modifier = Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 24.dp, bottom = 8.dp),
         )
     }
 
@@ -220,7 +231,7 @@ fun SettingsScreen(vm: SettingsViewModel = hiltViewModel()) {
             containerColor = c.surface,
             title = { Text("Restore complete", style = WntType.title, color = c.text1) },
             text = { Text("Restart to load your restored saves.", style = WntType.body, color = c.text2) },
-            confirmButton = { TextButton(onClick = vm::restartApp) { Text("Restart now", color = c.accent) } },
+            confirmButton = { TextButton(onClick = vm::restartApp) { Text("Restart now", color = c.text1) } },
         )
     }
 
@@ -262,7 +273,7 @@ private fun ProviderCard(vm: SettingsViewModel, s: AppSettings) {
             endpointFormat != s.endpoint.format
         )
 
-    WntCard(contentPadding = PaddingValues(14.dp)) {
+    WntCard {
         ProviderDropdown(options, selected = provider, onSelect = vm::selectProvider)
         Text(provider.blurb, style = WntType.caption, color = c.text3, modifier = Modifier.padding(top = 10.dp, start = 2.dp))
 
@@ -341,8 +352,8 @@ private fun ProviderCard(vm: SettingsViewModel, s: AppSettings) {
                     }
                     Row(Modifier.padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         ConnectAction(vm, state, endpointChanged, onConnect = { vm.verifyAndSave(provider, "", baseUrl, draftEndpoint) })
-                        Pill("Replace key", style = PillStyle.Outline, textStyle = WntType.chip, height = 36.dp, onClick = { editing = true })
-                        Pill("Remove", style = PillStyle.Outline, textStyle = WntType.chip, height = 36.dp, onClick = { confirmRemove = true })
+                        Pill("Replace key", style = PillStyle.Raised, textStyle = WntType.buttonSmall, height = 40.dp, onClick = { editing = true })
+                        Pill("Remove", style = PillStyle.Raised, textStyle = WntType.buttonSmall, height = 40.dp, onClick = { confirmRemove = true })
                     }
                 }
                 saved == null && state.ready && !editing -> {
@@ -364,8 +375,8 @@ private fun ProviderCard(vm: SettingsViewModel, s: AppSettings) {
                     }
                     Row(Modifier.padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         ConnectAction(vm, state, endpointChanged, onConnect = { vm.verifyAndSave(provider, "", baseUrl, draftEndpoint) })
-                        Pill("Add a key", style = PillStyle.Outline, textStyle = WntType.chip, height = 36.dp, onClick = { editing = true })
-                        Pill("Remove", style = PillStyle.Outline, textStyle = WntType.chip, height = 36.dp, onClick = { confirmRemove = true })
+                        Pill("Add a key", style = PillStyle.Raised, textStyle = WntType.buttonSmall, height = 40.dp, onClick = { editing = true })
+                        Pill("Remove", style = PillStyle.Raised, textStyle = WntType.buttonSmall, height = 40.dp, onClick = { confirmRemove = true })
                     }
                 }
                 else -> {
@@ -430,11 +441,11 @@ private fun ProviderCard(vm: SettingsViewModel, s: AppSettings) {
                 }
             }
             keyError?.let { error ->
-                Text(error, style = WntType.bodySmall, color = c.accent, modifier = Modifier.padding(top = 8.dp, start = 2.dp))
+                Text(error, style = WntType.bodySmall, color = c.danger, modifier = Modifier.padding(top = 8.dp, start = 2.dp))
                 if (canSaveUnverified) {
                     Pill(
                         "Save it anyway and type the model",
-                        style = PillStyle.Outline,
+                        style = PillStyle.Raised,
                         textStyle = WntType.chip,
                         height = 36.dp,
                         onClick = { vm.saveEndpointWithoutModels(keyInput, draftEndpoint) },
@@ -517,7 +528,7 @@ private fun EndpointFields(
         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Next, autoCorrectEnabled = false),
     )
     if (url.isNotBlank() && !ProviderCatalog.isValidBaseUrl(url)) {
-        Text("Enter the whole address, like ${format.example}", style = WntType.caption, color = c.accent, modifier = Modifier.padding(top = 6.dp, start = 2.dp))
+        Text("Enter the whole address, like ${format.example}", style = WntType.caption, color = c.danger, modifier = Modifier.padding(top = 6.dp, start = 2.dp))
     }
     FieldLabel("API format")
     ChoiceRow(
@@ -538,7 +549,7 @@ private fun EndpointFields(
 
 @Composable
 private fun FieldLabel(text: String) {
-    Text(text, style = WntType.caption, color = Wnt.colors.text3, modifier = Modifier.padding(top = 14.dp, start = 2.dp, bottom = 6.dp))
+    Text(text, style = WntType.meta, color = Wnt.colors.text2, modifier = Modifier.padding(top = 14.dp, start = 4.dp, bottom = 6.dp))
 }
 
 @Composable
@@ -561,7 +572,7 @@ private fun ConnectAction(vm: SettingsViewModel, state: SettingsViewModel.KeySta
         !state.active -> "Use ${state.name}"
         else -> return
     }
-    Pill(label, style = PillStyle.AccentSolid, textStyle = WntType.chip, height = 36.dp, onClick = if (verifying) null else onConnect)
+    Pill(label, style = PillStyle.AccentSolid, textStyle = WntType.buttonSmall, height = 40.dp, onClick = if (verifying) null else onConnect)
 }
 
 /** The provider picker: one field that opens a menu of every provider and its status. */
@@ -853,7 +864,7 @@ private fun SpeechCard(vm: SettingsViewModel, s: AppSettings) {
                     },
                     accent = true,
                 ) {
-                    Pill("Cancel", style = PillStyle.Outline, textStyle = WntType.chip, height = 36.dp, onClick = vm::cancelDownload)
+                    Pill("Cancel", style = PillStyle.Raised, textStyle = WntType.buttonSmall, height = 40.dp, onClick = vm::cancelDownload)
                 }
                 LinearProgressIndicator(
                     progress = { running.progress },
@@ -867,14 +878,14 @@ private fun SpeechCard(vm: SettingsViewModel, s: AppSettings) {
                 detail = "${Formatters.bytes(active.sizeBytes)} · Runs offline on this phone",
                 accent = true,
             ) {
-                Pill("Switch", style = PillStyle.Outline, textStyle = WntType.chip, height = 38.dp, onClick = { modelSheet = true })
+                Pill("Switch", style = PillStyle.Raised, textStyle = WntType.buttonSmall, height = 40.dp, onClick = { modelSheet = true })
             }
             else -> ModelHeader(
                 title = "No speech model yet",
                 detail = "Download one (57 MB) to transcribe voice notes offline",
                 accent = false,
             ) {
-                Pill("Get model", style = PillStyle.AccentSolid, textStyle = WntType.chip, height = 38.dp, onClick = { modelSheet = true })
+                Pill("Get model", style = PillStyle.AccentSolid, textStyle = WntType.buttonSmall, height = 40.dp, onClick = { modelSheet = true })
             }
         }
 
@@ -947,15 +958,14 @@ private fun ModelHeader(title: String, detail: String, accent: Boolean, trailing
     Row(verticalAlignment = Alignment.CenterVertically) {
         Box(
             Modifier
-                .size(48.dp)
+                .size(40.dp)
                 .clip(CircleShape)
-                .background(if (accent) c.accentSurface else c.surface2)
-                .border(1.dp, if (accent) c.accentBorder else c.border, CircleShape),
+                .background(if (accent) c.brand else c.surface2),
             contentAlignment = Alignment.Center,
         ) {
-            Icon(painterResource(R.drawable.ic_chip), contentDescription = null, tint = if (accent) c.accent else c.text3, modifier = Modifier.size(22.dp))
+            Icon(painterResource(R.drawable.ic_chip), contentDescription = null, tint = if (accent) c.onBrand else c.text2, modifier = Modifier.size(20.dp))
         }
-        Column(Modifier.weight(1f).padding(horizontal = 14.dp)) {
+        Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
             Text(title, style = WntType.cardTitle, color = c.text1, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text(detail, style = WntType.meta, color = c.text2, maxLines = 3, overflow = TextOverflow.Ellipsis)
         }
@@ -1006,7 +1016,7 @@ private fun SpeechModelSheet(vm: SettingsViewModel, onDismiss: () -> Unit) {
                     when {
                         have?.isActive == true -> Pill("In use", icon = R.drawable.ic_check, style = PillStyle.Success, textStyle = WntType.chip, height = 34.dp)
                         have != null -> Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Pill("Use", style = PillStyle.Outline, textStyle = WntType.chip, height = 34.dp, onClick = { vm.useModel(have.file) })
+                            Pill("Use", style = PillStyle.Raised, textStyle = WntType.chip, height = 34.dp, onClick = { vm.useModel(have.file) })
                             IconCircleButton(R.drawable.ic_delete, contentDescription = "Delete ${model.label}", onClick = { deleting = have }, size = 34.dp, bordered = false, background = c.surface2)
                         }
                         else -> Pill(
@@ -1036,7 +1046,7 @@ private fun SpeechModelSheet(vm: SettingsViewModel, onDismiss: () -> Unit) {
                     if (model.isActive) {
                         Pill("In use", icon = R.drawable.ic_check, style = PillStyle.Success, textStyle = WntType.chip, height = 34.dp)
                     } else {
-                        Pill("Use", style = PillStyle.Outline, textStyle = WntType.chip, height = 34.dp, onClick = { vm.useModel(model.file) })
+                        Pill("Use", style = PillStyle.Raised, textStyle = WntType.chip, height = 34.dp, onClick = { vm.useModel(model.file) })
                     }
                     IconCircleButton(R.drawable.ic_delete, contentDescription = "Delete ${model.label}", onClick = { deleting = model }, size = 34.dp, bordered = false, background = c.surface2, modifier = Modifier.padding(start = 6.dp))
                 }
@@ -1091,10 +1101,10 @@ private fun DriveCard(vm: SettingsViewModel, s: AppSettings) {
         val email = s.driveEmail
         if (email == null) {
             Row(verticalAlignment = Alignment.Top) {
-                Box(Modifier.size(44.dp).clip(CircleShape).background(c.surface2), contentAlignment = Alignment.Center) {
-                    Icon(painterResource(R.drawable.ic_backup), contentDescription = null, tint = c.text2, modifier = Modifier.size(22.dp))
+                Box(Modifier.size(40.dp).clip(CircleShape).background(c.surface2), contentAlignment = Alignment.Center) {
+                    Icon(painterResource(R.drawable.ic_backup), contentDescription = null, tint = c.text2, modifier = Modifier.size(20.dp))
                 }
-                Column(Modifier.weight(1f).padding(start = 14.dp)) {
+                Column(Modifier.weight(1f).padding(start = 12.dp)) {
                     Text("Back up to Google Drive", style = WntType.cardTitle, color = c.text1)
                     Text(
                         "Saves, voice notes and files go to a private app folder in your Drive that only this app can open.",
@@ -1107,7 +1117,7 @@ private fun DriveCard(vm: SettingsViewModel, s: AppSettings) {
                 text = "Connect Google Drive",
                 onClick = connect,
                 loading = busy,
-                height = 46.dp,
+                height = 48.dp,
                 modifier = Modifier.fillMaxWidth().padding(top = 14.dp),
             )
             driveError?.let { error ->
@@ -1147,11 +1157,11 @@ private fun DriveCard(vm: SettingsViewModel, s: AppSettings) {
                 }
                 if (running || waiting) {
                     Row(Modifier.padding(start = 10.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        CircularProgressIndicator(color = c.accent, strokeWidth = 2.dp, modifier = Modifier.size(16.dp))
-                        Text(if (running) "Syncing" else "Waiting", style = WntType.chip, color = c.text2)
+                        GooeyDots(color = c.text2, dot = 4.dp)
+                        Text(if (running) "Backing up" else "Waiting", style = WntType.chip, color = c.text2)
                     }
                 } else {
-                    Pill("Sync Now", style = PillStyle.Outline, textStyle = WntType.chip, height = 40.dp, onClick = vm::syncNow, modifier = Modifier.padding(start = 10.dp))
+                    Pill("Back up", style = PillStyle.Raised, textStyle = WntType.buttonSmall, height = 40.dp, onClick = vm::syncNow, modifier = Modifier.padding(start = 12.dp))
                 }
             }
             val error = s.lastBackupError
@@ -1232,15 +1242,15 @@ private fun DriveSetupSheet(help: SettingsViewModel.DriveSetupHelp, onDismiss: (
                 color = c.text2,
             )
             SetupStep(1, "In Google Cloud Console, pick or create a project and enable the Google Drive API.") {
-                Pill("Open the Drive API page", icon = R.drawable.ic_open_in_new, style = PillStyle.Outline, textStyle = WntType.chip, height = 36.dp, onClick = { open(DRIVE_API_URL) })
+                Pill("Open the Drive API page", icon = R.drawable.ic_open_in_new, style = PillStyle.Raised, textStyle = WntType.buttonSmall, height = 40.dp, onClick = { open(DRIVE_API_URL) })
             }
             SetupStep(2, "Set up the OAuth consent screen. While it's in Testing, add your Google account as a test user.") {
-                Pill("Open the consent screen", icon = R.drawable.ic_open_in_new, style = PillStyle.Outline, textStyle = WntType.chip, height = 36.dp, onClick = { open(CONSENT_URL) })
+                Pill("Open the consent screen", icon = R.drawable.ic_open_in_new, style = PillStyle.Raised, textStyle = WntType.buttonSmall, height = 40.dp, onClick = { open(CONSENT_URL) })
             }
             SetupStep(3, "Create an OAuth client ID of type Android with exactly these values:") {
                 CopyField("Package name", help.packageName)
                 CopyField("SHA-1 certificate fingerprint", help.sha1 ?: "Couldn't read it on this phone")
-                Pill("Open Credentials", icon = R.drawable.ic_open_in_new, style = PillStyle.Outline, textStyle = WntType.chip, height = 36.dp, onClick = { open(CREDENTIALS_URL) })
+                Pill("Open Credentials", icon = R.drawable.ic_open_in_new, style = PillStyle.Raised, textStyle = WntType.buttonSmall, height = 40.dp, onClick = { open(CREDENTIALS_URL) })
             }
             Text(
                 "Debug and release builds are signed with different keys, so each one needs its own Android client. Changes can take a few minutes to apply. Then tap Connect Google Drive again.",
@@ -1304,11 +1314,31 @@ private const val DRIVE_API_URL = "https://console.cloud.google.com/apis/library
 private const val CONSENT_URL = "https://console.cloud.google.com/auth/overview"
 private const val CREDENTIALS_URL = "https://console.cloud.google.com/apis/credentials"
 private const val SEARCHABLE_MODELS = 12
+private const val THEME_FADE_DELAY_MS = 280L
+
+/** A group label, inset to line up with the text inside the card under it. */
+@Composable
+private fun GroupLabel(text: String, first: Boolean = false) {
+    SectionLabel(text, modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = if (first) 8.dp else 24.dp, bottom = 8.dp))
+}
+
+/** Lets a row's press highlight reach [x] past the card padding while its content stays aligned. */
+private fun Modifier.bleed(x: Dp): Modifier = layout { measurable, constraints ->
+    val extra = x.roundToPx() * 2
+    if (!constraints.hasBoundedWidth) {
+        val placeable = measurable.measure(constraints)
+        return@layout layout(placeable.width, placeable.height) { placeable.place(0, 0) }
+    }
+    val placeable = measurable.measure(
+        constraints.copy(minWidth = constraints.minWidth + extra, maxWidth = constraints.maxWidth + extra),
+    )
+    layout(placeable.width - extra, placeable.height) { placeable.place(-extra / 2, 0) }
+}
 
 @Composable
 private fun SwitchRow(label: String, detail: String?, checked: Boolean, onChange: (Boolean) -> Unit) {
     val c = Wnt.colors
-    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+    Row(Modifier.fillMaxWidth().heightIn(min = 44.dp), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f).padding(end = 12.dp)) {
             Text(label, style = WntType.body, color = c.text1)
             if (detail != null) Text(detail, style = WntType.caption, color = c.text3)
@@ -1323,14 +1353,15 @@ private fun CardAction(@DrawableRes icon: Int, label: String, detail: String?, o
     Row(
         Modifier
             .fillMaxWidth()
+            .bleed(8.dp)
             .clip(WntShapes.inner)
             .rowClickable(onClick)
-            .heightIn(min = 52.dp)
-            .padding(horizontal = 4.dp, vertical = 8.dp),
+            .heightIn(min = 56.dp)
+            .padding(horizontal = 8.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(14.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        Icon(painterResource(icon), contentDescription = null, tint = c.text2, modifier = Modifier.size(22.dp))
+        Icon(painterResource(icon), contentDescription = null, tint = c.text2, modifier = Modifier.size(20.dp))
         Column(Modifier.weight(1f)) {
             Text(label, style = WntType.body, color = c.text1)
             if (detail != null) Text(detail, style = WntType.caption, color = c.text3)
@@ -1340,36 +1371,51 @@ private fun CardAction(@DrawableRes icon: Int, label: String, detail: String?, o
 
 // ---- Appearance & data ----------------------------------------------------------------------
 
+/** Light, Dark or System, picked in place. The blob slides first, then the whole app fades over. */
 @Composable
-private fun ThemeCard(vm: SettingsViewModel, s: AppSettings) {
+private fun AppearanceCard(vm: SettingsViewModel, s: AppSettings) {
     val c = Wnt.colors
-    var sheet by remember { mutableStateOf(false) }
-    WntCard(contentPadding = PaddingValues(horizontal = 6.dp, vertical = 4.dp)) {
-        ValueRow(
-            "Theme Appearance",
-            when (s.themeMode) {
-                ThemeMode.SYSTEM -> "System (Dark / Light)"
-                ThemeMode.LIGHT -> "Light"
-                ThemeMode.DARK -> "Dark"
+    val fade = LocalThemeFade.current
+    val systemDark = isSystemInDarkTheme()
+    val scope = rememberCoroutineScope()
+    var picked by remember(s.themeMode) { mutableStateOf(s.themeMode) }
+    var pending by remember { mutableStateOf<Job?>(null) }
+    WntCard {
+        Text("Theme", style = WntType.cardTitle, color = c.text1)
+        Text(
+            when (picked) {
+                ThemeMode.SYSTEM -> if (systemDark) "Follows your phone, dark now" else "Follows your phone, light now"
+                ThemeMode.LIGHT -> "Always light"
+                ThemeMode.DARK -> "Always dark"
             },
-            valueStyle = WntType.body,
-            onClick = { sheet = true },
+            style = WntType.meta,
+            color = c.text2,
+            modifier = Modifier.padding(top = 2.dp),
         )
-    }
-    if (sheet) {
-        WntBottomSheet(onDismiss = { sheet = false }) {
-            Text("Theme", style = WntType.title, color = c.text1, modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp))
-            ThemeMode.entries.forEach { mode ->
-                ChoiceItem(
-                    if (mode == ThemeMode.SYSTEM) "System (Dark / Light)" else mode.label,
-                    if (mode == ThemeMode.SYSTEM) "Follows your phone's setting" else null,
-                    selected = s.themeMode == mode,
-                ) {
-                    vm.setTheme(mode)
-                    sheet = false
+        LiquidSegmented(
+            options = listOf(ThemeMode.LIGHT, ThemeMode.DARK, ThemeMode.SYSTEM),
+            selected = picked,
+            onSelect = { mode ->
+                picked = mode
+                val goesDark = when (mode) {
+                    ThemeMode.LIGHT -> false
+                    ThemeMode.DARK -> true
+                    ThemeMode.SYSTEM -> systemDark
                 }
-            }
-        }
+                pending?.cancel()
+                pending = scope.launch {
+                    if (goesDark == c.isDark) {
+                        vm.setTheme(mode)
+                    } else {
+                        delay(THEME_FADE_DELAY_MS)
+                        fade { vm.setTheme(mode) }
+                    }
+                }
+            },
+            label = { it.label },
+            height = 48.dp,
+            modifier = Modifier.padding(top = 14.dp),
+        )
     }
 }
 
@@ -1384,7 +1430,7 @@ private fun DataCard(vm: SettingsViewModel) {
     val importLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         restoreUri = uri
     }
-    WntCard(contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp)) {
+    WntCard(contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp)) {
         CardAction(R.drawable.ic_download, if (exporting) "Saving backup file…" else "Export a backup file", "Everything in one .zip, saved wherever you like") {
             if (!exporting) exportLauncher.launch("will-need-this-backup-${LocalDate.now()}.zip")
         }

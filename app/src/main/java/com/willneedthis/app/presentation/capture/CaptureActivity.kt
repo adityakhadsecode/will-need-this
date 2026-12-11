@@ -3,13 +3,16 @@ package com.willneedthis.app.presentation.capture
 import android.content.ClipData
 import android.content.Context
 import android.content.Intent
+import android.graphics.Color
 import android.net.Uri
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.core.content.IntentCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -37,7 +40,8 @@ class CaptureActivity : ComponentActivity() {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
         val (mode, payload) = parse(intent)
-        vm.start(mode, payload)
+        // The launcher's Record shortcut starts listening straight away; the in-app button waits.
+        vm.start(mode, payload, autoRecord = intent?.action == ACTION_RECORD)
 
         setContent {
             val appSettings by settings.settings.collectAsStateWithLifecycle(initialValue = null)
@@ -49,8 +53,18 @@ class CaptureActivity : ComponentActivity() {
                 ThemeMode.DARK -> true
                 ThemeMode.SYSTEM -> systemDark
             }
+            // The sheet runs under the navigation bar, so that bar follows the app's theme (the
+            // default follows the phone's, which leaves a light bar under a dark sheet). The status
+            // bar sits over the dark scrim in either theme, so its icons stay light.
+            DisposableEffect(dark) {
+                enableEdgeToEdge(
+                    statusBarStyle = SystemBarStyle.dark(Color.TRANSPARENT),
+                    navigationBarStyle = if (dark) SystemBarStyle.dark(Color.TRANSPARENT) else SystemBarStyle.light(Color.TRANSPARENT, Color.TRANSPARENT),
+                )
+                onDispose {}
+            }
             WntTheme(darkTheme = dark) {
-                CaptureSheet(vm = vm, onClose = ::finish, onOpenItem = ::openInApp)
+                CaptureSheet(vm = vm, onClose = ::finish, onOpenItem = ::openInApp, onOpenSettings = ::openSettings)
             }
         }
     }
@@ -65,6 +79,15 @@ class CaptureActivity : ComponentActivity() {
             Intent(this, MainActivity::class.java)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
                 .putExtra(Notifications.EXTRA_ITEM_ID, itemId),
+        )
+        finish()
+    }
+
+    private fun openSettings() {
+        startActivity(
+            Intent(this, MainActivity::class.java)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+                .putExtra(MainActivity.EXTRA_OPEN_SETTINGS, true),
         )
         finish()
     }
@@ -94,7 +117,7 @@ class CaptureActivity : ComponentActivity() {
             Intent.ACTION_PROCESS_TEXT -> CaptureMode.SHARE to SharedPayload(
                 text = intent.getCharSequenceExtra(Intent.EXTRA_PROCESS_TEXT)?.toString(),
             )
-            ACTION_RECORD -> CaptureMode.RECORD to SharedPayload()
+            ACTION_RECORD, ACTION_QUICK -> CaptureMode.RECORD to SharedPayload()
             ACTION_NOTE -> CaptureMode.NOTE to SharedPayload()
             else -> CaptureMode.SHARE to SharedPayload()
         }
@@ -103,6 +126,17 @@ class CaptureActivity : ComponentActivity() {
     companion object {
         private const val ACTION_RECORD = "com.willneedthis.app.action.RECORD"
         private const val ACTION_NOTE = "com.willneedthis.app.action.NOTE"
+        private const val ACTION_QUICK = "com.willneedthis.app.action.QUICK"
+
+        /** The best single type for a set of files, as the share sheet expects it. */
+        fun mimeFor(context: Context, uris: List<Uri>): String {
+            val types = uris.mapNotNull { context.contentResolver.getType(it) }.distinct()
+            return when {
+                types.size == 1 -> types.first()
+                types.isNotEmpty() && types.all { it.startsWith("image/") } -> "image/*"
+                else -> "*/*"
+            }
+        }
 
         fun forText(context: Context, text: String): Intent =
             Intent(context, CaptureActivity::class.java)
@@ -111,12 +145,7 @@ class CaptureActivity : ComponentActivity() {
                 .putExtra(Intent.EXTRA_TEXT, text)
 
         fun forFiles(context: Context, uris: List<Uri>): Intent {
-            val types = uris.mapNotNull { context.contentResolver.getType(it) }.distinct()
-            val mime = when {
-                types.size == 1 -> types.first()
-                types.isNotEmpty() && types.all { it.startsWith("image/") } -> "image/*"
-                else -> "*/*"
-            }
+            val mime = mimeFor(context, uris)
             val clip = ClipData.newRawUri(null, uris.first()).apply {
                 uris.drop(1).forEach { addItem(ClipData.Item(it)) }
             }
@@ -131,5 +160,8 @@ class CaptureActivity : ComponentActivity() {
         fun forRecording(context: Context): Intent = Intent(context, CaptureActivity::class.java).setAction(ACTION_RECORD)
 
         fun forNote(context: Context): Intent = Intent(context, CaptureActivity::class.java).setAction(ACTION_NOTE)
+
+        /** The navbar's centre button: the recorder, ready but not listening yet. */
+        fun forQuickCapture(context: Context): Intent = Intent(context, CaptureActivity::class.java).setAction(ACTION_QUICK)
     }
 }

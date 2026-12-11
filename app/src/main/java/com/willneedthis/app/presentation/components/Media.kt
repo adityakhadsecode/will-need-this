@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Icon
@@ -60,7 +61,7 @@ fun ItemThumbnail(
         modifier = modifier.size(size).clip(shape).background(c.surface2),
         contentAlignment = Alignment.Center,
     ) {
-        Icon(painterResource(item.type.iconRes), contentDescription = null, tint = c.text3, modifier = Modifier.size(size * 0.36f))
+        Icon(painterResource(item.type.iconRes), contentDescription = null, tint = c.text3, modifier = Modifier.size(size * 0.38f))
         val model = item.previewModel()
         if (model != null) {
             AsyncImage(
@@ -82,10 +83,10 @@ fun Waveform(
     levels: List<Float>,
     modifier: Modifier = Modifier,
     progress: Float = 1f,
-    activeColor: Color = Wnt.colors.accent,
-    inactiveColor: Color = Wnt.colors.text3.copy(alpha = 0.35f),
+    activeColor: Color = Wnt.colors.text1,
+    inactiveColor: Color = Wnt.colors.text1.copy(alpha = 0.22f),
     barWidth: Dp = 3.dp,
-    gap: Dp = 3.5.dp,
+    gap: Dp = 3.dp,
     onSeek: ((Float) -> Unit)? = null,
 ) {
     val seekModifier = if (onSeek != null) {
@@ -118,37 +119,37 @@ fun Waveform(
     }
 }
 
-/** Accent play pill with the clip length, e.g. "▶ 0:09". */
+/** Raised duration pill with a small play glyph, e.g. "▶ 0:09" in mono. */
 @Composable
 fun PlayPill(durationMs: Long, playing: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier, positionMs: Long = 0) {
     val c = Wnt.colors
     Row(
         modifier = modifier
-            .pressable(onClick = onClick)
+            .pressable(onClick = onClick, pressedScale = 0.92f)
             .height(32.dp)
             .clip(WntShapes.pill)
-            .background(c.accentSurface)
+            .background(if (playing) c.text1 else c.surface2)
+            .padding(horizontal = 12.dp)
             .semantics { contentDescription = if (playing) "Pause voice note" else "Play voice note" },
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(6.dp),
     ) {
-        Box(Modifier.size(4.dp))
+        val fg = if (playing) c.bg else c.text1
         Icon(
             painterResource(if (playing) R.drawable.ic_pause else R.drawable.ic_play),
             contentDescription = null,
-            tint = c.accent,
-            modifier = Modifier.size(17.dp),
+            tint = fg,
+            modifier = Modifier.size(14.dp),
         )
         Text(
             Formatters.duration(if (playing && positionMs > 0) positionMs else durationMs),
-            style = WntType.buttonSmall,
-            color = c.accent,
+            style = WntType.mono.copy(fontWeight = androidx.compose.ui.text.font.FontWeight.Medium),
+            color = fg,
         )
-        Box(Modifier.size(6.dp))
     }
 }
 
-/** Round accent play/pause button used by voice-note players. */
+/** Round ink play/pause button used by voice-note players. */
 @Composable
 fun PlayButton(playing: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier, size: Dp = 52.dp) {
     val c = Wnt.colors

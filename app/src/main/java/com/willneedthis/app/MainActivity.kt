@@ -22,6 +22,7 @@ import com.willneedthis.app.core.settings.SettingsRepository
 import com.willneedthis.app.core.settings.ThemeMode
 import com.willneedthis.app.data.repository.ItemRepository
 import com.willneedthis.app.presentation.navigation.AppRoot
+import com.willneedthis.app.presentation.theme.ThemeFadeHost
 import com.willneedthis.app.presentation.theme.WntTheme
 import dagger.hilt.android.AndroidEntryPoint
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -74,13 +75,15 @@ class MainActivity : ComponentActivity() {
 
             val openItem by pendingItemId.collectAsStateWithLifecycle()
             val openSettings by pendingSettings.collectAsStateWithLifecycle()
-            WntTheme(darkTheme = dark) {
-                AppRoot(
-                    openItemId = openItem,
-                    onItemOpened = { pendingItemId.value = null },
-                    openSettings = openSettings,
-                    onSettingsOpened = { pendingSettings.value = false },
-                )
+            ThemeFadeHost(dark) {
+                WntTheme(darkTheme = dark) {
+                    AppRoot(
+                        openItemId = openItem,
+                        onItemOpened = { pendingItemId.value = null },
+                        openSettings = openSettings,
+                        onSettingsOpened = { pendingSettings.value = false },
+                    )
+                }
             }
         }
     }

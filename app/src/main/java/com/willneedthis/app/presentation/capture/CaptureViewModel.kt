@@ -46,6 +46,8 @@ sealed interface FolderChoice {
 
 data class CaptureUiState(
     val mode: CaptureMode = CaptureMode.SHARE,
+    /** Start listening as soon as the recorder opens (the launcher's Record shortcut). */
+    val autoRecord: Boolean = false,
     val payload: SharedPayload = SharedPayload(),
     val preview: CapturePreview? = null,
     val metadata: LinkMetadata? = null,
@@ -126,6 +128,7 @@ class CaptureViewModel @Inject constructor(
 
     private var started = false
     private var noteMatchJob: Job? = null
+    private val loadJobs = mutableListOf<Job>()
 
     init {
         // A recording too short to keep never produces a result; finish a pending save without it.
@@ -139,27 +142,49 @@ class CaptureViewModel @Inject constructor(
         }
     }
 
-    fun start(mode: CaptureMode, payload: SharedPayload) {
+    fun start(mode: CaptureMode, payload: SharedPayload, autoRecord: Boolean = false) {
         if (started) return
         started = true
+        _state.update { it.copy(autoRecord = autoRecord) }
+        viewModelScope.launch { _speechModelReady.value = whisper.isSupported && whisper.hasModel() }
+        load(mode, payload)
+    }
+
+    /**
+     * The recorder's mode buttons: write a note, or add files or the copied link instead,
+     * without leaving the sheet. Ignored while a recording is running or being transcribed.
+     */
+    fun switchTo(mode: CaptureMode, payload: SharedPayload = SharedPayload()) {
+        val voiceState = voice.state.value
+        if (voiceState is VoiceInput.State.Listening || voiceState is VoiceInput.State.Transcribing) return
+        if (_state.value.saving || _state.value.savedIds != null) return
+        stopPreviewPlayback()
+        dropCapturedAudio()
+        voice.reset()
+        loadJobs.forEach { it.cancel() }
+        loadJobs.clear()
+        _state.value = CaptureUiState()
+        load(mode, payload)
+    }
+
+    private fun load(mode: CaptureMode, payload: SharedPayload) {
         val preview = if (mode == CaptureMode.SHARE) saveCapture.preview(payload, files::displayName) else null
         _state.update { it.copy(mode = mode, payload = payload, preview = preview) }
-        viewModelScope.launch { _speechModelReady.value = whisper.isSupported && whisper.hasModel() }
         if (preview == null) return
         // The reel toggle starts where the person left it last time.
-        viewModelScope.launch {
+        loadJobs += viewModelScope.launch {
             val remembered = settings.current().transcribeReels
             _state.update { it.copy(transcribeReel = remembered) }
         }
 
-        viewModelScope.launch {
+        loadJobs += viewModelScope.launch {
             val duplicate = saveCapture.findDuplicate(preview) ?: return@launch
             val folderName = duplicate.folderId?.let { folderRepo.get(it)?.name }
             _state.update { it.copy(duplicate = duplicate, duplicateFolder = folderName) }
         }
         val url = preview.url ?: return
         _state.update { it.copy(fetchingPreview = true) }
-        viewModelScope.launch {
+        loadJobs += viewModelScope.launch {
             val metadata = try {
                 withTimeoutOrNull(PREVIEW_TIMEOUT_MS) { metadataFetcher.fetch(url, preview.type) }
             } catch (e: CancellationException) {

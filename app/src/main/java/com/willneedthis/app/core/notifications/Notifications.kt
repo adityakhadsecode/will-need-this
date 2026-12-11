@@ -42,7 +42,7 @@ object Notifications {
     /** Shown only on Android 11 and older, where expedited work runs as a foreground service. */
     fun processingForegroundInfo(context: Context, text: String): ForegroundInfo {
         val notification = NotificationCompat.Builder(context, CHANNEL_PROCESSING)
-            .setSmallIcon(R.drawable.ic_bookmark_filled)
+            .setSmallIcon(R.drawable.ic_stat_logo)
             .setContentTitle(context.getString(R.string.app_name))
             .setContentText(text)
             .setOngoing(true)
@@ -59,8 +59,8 @@ object Notifications {
             return
         }
         val notification = NotificationCompat.Builder(context, CHANNEL_REMINDERS)
-            .setSmallIcon(R.drawable.ic_bookmark_filled)
-            .setColor(ContextCompat.getColor(context, R.color.ic_launcher_background))
+            .setSmallIcon(R.drawable.ic_stat_logo)
+            .setColor(ContextCompat.getColor(context, R.color.wnt_notification))
             .setContentTitle(title)
             .setContentText(body)
             .setStyle(NotificationCompat.BigTextStyle().bigText(body))

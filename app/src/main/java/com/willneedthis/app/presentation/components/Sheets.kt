@@ -51,7 +51,7 @@ import com.willneedthis.app.presentation.theme.Wnt
 import com.willneedthis.app.presentation.theme.WntShapes
 import com.willneedthis.app.presentation.theme.WntType
 
-/** Bottom sheet with the app's surface, 24dp top corners and a drag handle. */
+/** Bottom sheet with the app's surface, 32dp top corners and a drag handle. */
 @Composable
 fun WntBottomSheet(onDismiss: () -> Unit, skipPartiallyExpanded: Boolean = true, content: @Composable ColumnScope.() -> Unit) {
     val c = Wnt.colors
@@ -62,10 +62,10 @@ fun WntBottomSheet(onDismiss: () -> Unit, skipPartiallyExpanded: Boolean = true,
         contentColor = c.text1,
         shape = WntShapes.sheet,
         dragHandle = {
-            Box(Modifier.padding(top = 10.dp, bottom = 6.dp).width(36.dp).height(4.dp).clip(WntShapes.pill).background(c.borderStrong))
+            Box(Modifier.padding(top = 12.dp, bottom = 8.dp).width(36.dp).height(4.dp).clip(WntShapes.pill).background(c.text1.copy(alpha = 0.18f)))
         },
     ) {
-        Column(Modifier.fillMaxWidth().navigationBarsPadding().padding(bottom = 12.dp), content = content)
+        Column(Modifier.fillMaxWidth().navigationBarsPadding().padding(bottom = 16.dp), content = content)
     }
 }
 
@@ -78,17 +78,22 @@ fun SheetActionRow(
     detail: String? = null,
 ) {
     val c = Wnt.colors
-    val tint = if (destructive) c.accent else c.text1
+    val tint = if (destructive) c.danger else c.text1
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .rowClickable(onClick)
-            .heightIn(min = 54.dp)
-            .padding(horizontal = 20.dp, vertical = 10.dp),
+            .heightIn(min = 60.dp)
+            .padding(horizontal = 20.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(16.dp),
+        horizontalArrangement = Arrangement.spacedBy(14.dp),
     ) {
-        Icon(painterResource(icon), contentDescription = null, tint = if (destructive) c.accent else c.text2, modifier = Modifier.size(22.dp))
+        Box(
+            Modifier.size(40.dp).clip(CircleShape).background(if (destructive) c.dangerSurface else c.surface2),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(painterResource(icon), contentDescription = null, tint = if (destructive) c.danger else c.text1, modifier = Modifier.size(20.dp))
+        }
         Column(Modifier.weight(1f)) {
             Text(label, style = WntType.body, color = tint)
             if (detail != null) Text(detail, style = WntType.caption, color = c.text3, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -113,7 +118,7 @@ fun FolderPickerSheet(
     val c = Wnt.colors
     var creating by remember { mutableStateOf(false) }
     WntBottomSheet(onDismiss = onDismiss) {
-        Text("Choose a folder", style = WntType.title, color = c.text1, modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp))
+        Text("Choose a folder", style = WntType.title, color = c.text1, modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 4.dp, bottom = 8.dp))
         LazyColumn(Modifier.fillMaxWidth().heightIn(max = 420.dp)) {
             if (autoLabel != null) {
                 item(key = "auto") {
@@ -176,22 +181,22 @@ private fun FolderOptionRow(
         modifier = Modifier
             .fillMaxWidth()
             .rowClickable(onClick)
-            .heightIn(min = 54.dp)
+            .heightIn(min = 60.dp)
             .padding(horizontal = 20.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(14.dp),
     ) {
         Box(
-            Modifier.size(36.dp).clip(CircleShape).background(if (selected || accent) c.accentSurface else c.surface2),
+            Modifier.size(40.dp).clip(CircleShape).background(if (selected) c.brand else c.surface2),
             contentAlignment = Alignment.Center,
         ) {
-            Icon(painterResource(icon), contentDescription = null, tint = if (selected || accent) c.accent else c.text2, modifier = Modifier.size(19.dp))
+            Icon(painterResource(icon), contentDescription = null, tint = if (selected) c.onBrand else c.text1, modifier = Modifier.size(20.dp))
         }
         Column(Modifier.weight(1f)) {
-            Text(name, style = WntType.body, color = if (accent) c.accent else c.text1, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(name, style = WntType.body, color = c.text1, maxLines = 1, overflow = TextOverflow.Ellipsis)
             if (detail != null) Text(detail, style = WntType.caption, color = c.text3, maxLines = 2)
         }
-        if (selected) Icon(painterResource(R.drawable.ic_check), contentDescription = "Selected", tint = c.accent, modifier = Modifier.size(20.dp))
+        if (selected) Icon(painterResource(R.drawable.ic_check), contentDescription = "Selected", tint = c.text1, modifier = Modifier.size(20.dp))
     }
 }
 
@@ -234,7 +239,7 @@ fun TextEntryDialog(
         },
         confirmButton = {
             TextButton(onClick = { onConfirm(text.trim()) }, enabled = allowEmpty || text.isNotBlank()) {
-                Text(confirmLabel, style = WntType.button, color = if (allowEmpty || text.isNotBlank()) c.accent else c.text3)
+                Text(confirmLabel, style = WntType.button, color = if (allowEmpty || text.isNotBlank()) c.text1 else c.text3)
             }
         },
         dismissButton = {
@@ -261,7 +266,7 @@ fun ConfirmDialog(
         text = { Text(text, style = WntType.bodySmall, color = c.text2) },
         confirmButton = {
             TextButton(onClick = onConfirm) {
-                Text(confirmLabel, style = WntType.button, color = if (destructive) c.accent else c.text1)
+                Text(confirmLabel, style = WntType.button, color = if (destructive) c.danger else c.text1)
             }
         },
         dismissButton = {
@@ -272,37 +277,17 @@ fun ConfirmDialog(
 
 @Composable
 fun wntTextFieldColors() = OutlinedTextFieldDefaults.colors(
-    focusedBorderColor = Wnt.colors.accentBorder,
-    unfocusedBorderColor = Wnt.colors.border,
+    focusedBorderColor = Wnt.colors.text1.copy(alpha = 0.35f),
+    unfocusedBorderColor = Color.Transparent,
     focusedContainerColor = Wnt.colors.surface2,
     unfocusedContainerColor = Wnt.colors.surface2,
-    cursorColor = Wnt.colors.accent,
+    cursorColor = Wnt.colors.text1,
     focusedTextColor = Wnt.colors.text1,
     unfocusedTextColor = Wnt.colors.text1,
 )
 
-/** Single-select segmented choice built from pills. */
+/** Single-select segmented choice; the selection is a gooey green blob that slides across. */
 @Composable
 fun <T> ChoiceRow(options: List<T>, selected: T, label: (T) -> String, onSelect: (T) -> Unit, modifier: Modifier = Modifier) {
-    val c = Wnt.colors
-    Row(
-        modifier = modifier.fillMaxWidth().clip(WntShapes.pill).background(c.surface2).border(1.dp, c.border, WntShapes.pill).padding(4.dp),
-        horizontalArrangement = Arrangement.spacedBy(4.dp),
-    ) {
-        options.forEach { option ->
-            val isSelected = option == selected
-            Box(
-                modifier = Modifier
-                    .weight(1f)
-                    .height(40.dp)
-                    .clip(WntShapes.pill)
-                    .background(if (isSelected) c.surface else Color.Transparent)
-                    .then(if (isSelected) Modifier.border(1.dp, c.borderStrong, WntShapes.pill) else Modifier)
-                    .pressable(onClick = { onSelect(option) }),
-                contentAlignment = Alignment.Center,
-            ) {
-                Text(label(option), style = WntType.buttonSmall, color = if (isSelected) c.text1 else c.text2)
-            }
-        }
-    }
+    LiquidSegmented(options = options, selected = selected, onSelect = onSelect, label = label, modifier = modifier)
 }

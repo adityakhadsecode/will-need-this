@@ -3,6 +3,7 @@ package com.willneedthis.app.presentation.common
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -25,6 +26,8 @@ import com.willneedthis.app.presentation.theme.WntType
 /**
  * Long-press actions for an item, shared by every list: open, move, share, delete.
  * Shows the sheet while [target] is non-null; moving and deleting continue in their own dialogs.
+ * A swipe on a card skips the sheet: [moveRequest] opens the folder picker, [deleteRequest]
+ * the delete confirmation, and [onRequestHandled] clears the request.
  */
 @Composable
 fun ItemActionsHost(
@@ -34,11 +37,19 @@ fun ItemActionsHost(
     onMove: (itemId: String, folder: FolderEntity?) -> Unit,
     onCreateFolderAndMove: (itemId: String, name: String) -> Unit,
     onDelete: (itemId: String) -> Unit,
+    moveRequest: ItemWithRelations? = null,
+    deleteRequest: ItemWithRelations? = null,
+    onRequestHandled: () -> Unit = {},
 ) {
     val c = Wnt.colors
     val context = LocalContext.current
     var moving by remember { mutableStateOf<ItemWithRelations?>(null) }
     var deleting by remember { mutableStateOf<ItemWithRelations?>(null) }
+    LaunchedEffect(moveRequest, deleteRequest) {
+        if (moveRequest != null) moving = moveRequest
+        if (deleteRequest != null) deleting = deleteRequest
+        if (moveRequest != null || deleteRequest != null) onRequestHandled()
+    }
 
     target?.let { full ->
         WntBottomSheet(onDismiss = onDismiss) {
