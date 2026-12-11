@@ -261,7 +261,7 @@ private fun UnsortedBanner(count: Int, onClick: () -> Unit, modifier: Modifier =
             if (count == 1) "1 save waiting for a folder" else "$count saves waiting for a folder",
             style = WntType.intent,
             color = c.text1,
-            maxLines = 1,
+            maxLines = 2,
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.weight(1f).padding(horizontal = 12.dp),
         )

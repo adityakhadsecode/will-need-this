@@ -208,7 +208,9 @@ fun AskScreen(
                     }
                 }
                 if (turns.isEmpty()) {
-                    item(key = "intro") { AskIntro(itemCount) }
+                    // Crowded and no AI: the notice above already explains Ask, so skip the
+                    // intro and let the suggestions sit right under it, clear of the composer.
+                    if (!(crowded && target == null && itemCount > 0)) item(key = "intro") { AskIntro(itemCount) }
                     if (crowded && !pending && suggestions.isNotEmpty() && itemCount > 0) {
                         item(key = "suggestions") {
                             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
