@@ -13,7 +13,9 @@ import com.willneedthis.app.core.files.FileStore
 import com.willneedthis.app.core.search.FtsQuery
 import com.willneedthis.app.core.vector.VectorStore
 import com.willneedthis.app.domain.model.AiStatus
+import com.willneedthis.app.domain.model.ItemType
 import com.willneedthis.app.domain.model.cleanHashtag
+import com.willneedthis.app.domain.model.typedHashtags
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.catch
 import java.net.URI
@@ -101,8 +103,15 @@ class ItemRepository @Inject constructor(
         db.withTransaction {
             items.insert(item)
             voiceNote?.let { voiceNotes.insert(it) }
+            addTypedTags(item.id, if (item.type == ItemType.NOTE) item.sharedText else null, item.userNote)
         }
         refreshSearchText(item.id)
+    }
+
+    /** "#health" typed in a note becomes a tag right away, without waiting for the AI. */
+    private suspend fun addTypedTags(itemId: String, vararg texts: String?) {
+        val found = texts.flatMap { typedHashtags(it) }.distinct()
+        if (found.isNotEmpty()) tags.insertAll(found.map { TagEntity(itemId, it) })
     }
 
     /** Applies [change] to the latest row (read-modify-write in one transaction). */
@@ -167,6 +176,7 @@ class ItemRepository @Inject constructor(
 
     suspend fun setNote(itemId: String, note: String?) {
         update(itemId) { it.copy(userNote = note?.trim()?.ifEmpty { null }, aiStatus = AiStatus.PENDING, aiError = null) }
+        addTypedTags(itemId, note)
         refreshSearchText(itemId)
     }
 
@@ -180,6 +190,7 @@ class ItemRepository @Inject constructor(
     /** Edits a written note's text; the AI files it again since the content changed. */
     suspend fun setText(itemId: String, text: String) {
         update(itemId) { it.copy(sharedText = text.trim().ifEmpty { null }, aiStatus = AiStatus.PENDING, aiError = null) }
+        addTypedTags(itemId, text)
         refreshSearchText(itemId)
     }
 

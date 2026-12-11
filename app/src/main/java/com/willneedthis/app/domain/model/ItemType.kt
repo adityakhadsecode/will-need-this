@@ -77,6 +77,14 @@ data class HashtagChip(val tag: String, val count: Int, val pinned: Boolean) {
 fun cleanHashtag(raw: String): String =
     raw.trim().trimStart('#').trim().replace(Regex("\\s+"), " ").lowercase().take(32)
 
+private val TYPED_HASHTAG = Regex("(?<![\\p{L}\\p{N}_/&#])#([\\p{L}][\\p{L}\\p{N}_-]{0,31})")
+
+/** Hashtags the person typed themselves, like "#health" in a note. Skips URL fragments. */
+fun typedHashtags(text: String?): Set<String> {
+    if (text.isNullOrBlank()) return emptySet()
+    return TYPED_HASHTAG.findAll(text).map { cleanHashtag(it.groupValues[1]) }.filter { it.isNotEmpty() }.toSet()
+}
+
 /** Human-readable label for the background step currently running on an item. */
 object ProcessingStep {
     const val PREVIEW = "Fetching preview"

@@ -137,7 +137,10 @@ fun VaultScreen(
                         color = c.text2,
                         modifier = Modifier.padding(top = 4.dp),
                     )
-                    SearchField(
+                    // A brand-new vault has nothing to search, tag or sort yet: skip those rows so
+                    // the welcome and its button sit on the first screen, even on small phones.
+                    val fresh = total == 0 && query.isBlank() && selectedTag == null
+                    if (!fresh) SearchField(
                         value = query,
                         onValueChange = vm::setQuery,
                         placeholder = if (isTextCrowded()) "Search your saves" else "Search notes, reels, transcripts",
@@ -149,7 +152,7 @@ fun VaultScreen(
                         InlineNotice(message, actionLabel = "OK", onAction = vm::dismissVoiceMessage, modifier = Modifier.padding(top = 8.dp))
                     }
                     // Your hashtags and the popular ones. Tap to filter, long-press for more.
-                    LazyRow(
+                    if (!fresh) LazyRow(
                         modifier = Modifier
                             .padding(top = 12.dp)
                             .bleedHorizontally(gutter),
@@ -177,6 +180,7 @@ fun VaultScreen(
                     val count = items?.size ?: total
                     val tag = selectedTag
                     when {
+                        fresh -> Unit
                         query.isNotBlank() -> SectionLabel("Results", count = count, trailing = "Clear", trailingIcon = R.drawable.ic_close, onTrailing = { vm.setQuery("") }, modifier = Modifier.padding(top = 24.dp))
                         tag != null -> SectionLabel("#$tag", count = count, trailing = "Clear", trailingIcon = R.drawable.ic_close, onTrailing = { vm.selectTag(null) }, modifier = Modifier.padding(top = 24.dp))
                         else -> SectionLabel(
@@ -406,7 +410,7 @@ private fun HashtagSheet(
         }
         if (chips.isEmpty()) {
             Text(
-                "No hashtags yet. They appear as the AI files your saves.",
+                "No hashtags yet. Type one like #recipes in a note, or the AI adds them as it files your saves.",
                 style = WntType.bodySmall,
                 color = c.text2,
                 modifier = Modifier.padding(horizontal = 20.dp, vertical = 12.dp),

@@ -272,12 +272,12 @@ fun ItemDetailScreen(
                 })
             }
             if (item.type == ItemType.NOTE) {
-                SheetActionRow(R.drawable.ic_edit, "Edit note", onClick = {
+                SheetActionRow(R.drawable.ic_edit, "Edit note", detail = "Change what the note says", onClick = {
                     menu = false
                     editingText = true
                 })
             }
-            SheetActionRow(R.drawable.ic_edit, "Rename", detail = if (item.titleLocked) "Your title" else null, onClick = {
+            SheetActionRow(R.drawable.ic_text_doc, "Rename", detail = if (item.titleLocked) "Change your title" else "Give it a title for lists and search", onClick = {
                 menu = false
                 renaming = true
             })

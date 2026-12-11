@@ -43,3 +43,14 @@ class FormattersTest {
         assertEquals("4 items", Formatters.count(4, "item"))
     }
 }
+
+class TypedHashtagsTest {
+    @Test
+    fun `finds typed hashtags and skips url fragments and numbers`() {
+        assertEquals(
+            setOf("health", "dentist"),
+            com.willneedthis.app.domain.model.typedHashtags("Dentist Tuesday at 10 #health #Dentist https://x.com/a#frag #10"),
+        )
+        assertEquals(emptySet<String>(), com.willneedthis.app.domain.model.typedHashtags(null))
+    }
+}
