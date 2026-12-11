@@ -92,6 +92,7 @@ import com.willneedthis.app.domain.usecase.SharedPayload
 import com.willneedthis.app.presentation.common.VoiceInput
 import com.willneedthis.app.presentation.common.rememberMicAction
 import com.willneedthis.app.presentation.components.AiPanel
+import com.willneedthis.app.presentation.components.isTextCrowded
 import com.willneedthis.app.presentation.components.ConfirmDialog
 import com.willneedthis.app.presentation.components.FolderPickerSheet
 import com.willneedthis.app.presentation.components.GooeyDots
@@ -495,7 +496,8 @@ private fun RecorderBody(
                 }
             } else {
                 Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
-                    val glowHeight = (LocalConfiguration.current.screenWidthDp * 0.58f).dp.coerceIn(160.dp, 240.dp)
+                    // Smaller glow on crowded screens so Start recording stays on screen.
+                    val glowHeight = if (isTextCrowded()) 120.dp else (LocalConfiguration.current.screenWidthDp * 0.58f).dp.coerceIn(160.dp, 240.dp)
                     val level = (voice as? VoiceInput.State.Listening)?.levels?.lastOrNull() ?: 0f
                     RecorderGlow(
                         live = phase == Phase.LIVE,
@@ -580,11 +582,12 @@ private fun ReadyBlock(
         if (failure != null) {
             Text(failure, style = WntType.bodySmall, color = c.danger, textAlign = TextAlign.Center, modifier = Modifier.padding(top = 8.dp))
         }
-        ModeSwitch(selected = mode, onSelect = onMode, enabled = !locked, modifier = Modifier.padding(top = 32.dp))
+        val gap = if (isTextCrowded()) 16.dp else 32.dp
+        ModeSwitch(selected = mode, onSelect = onMode, enabled = !locked, modifier = Modifier.padding(top = gap))
         Row(
             Modifier
                 .fillMaxWidth()
-                .padding(top = 32.dp, bottom = 20.dp),
+                .padding(top = gap, bottom = 20.dp),
             horizontalArrangement = Arrangement.spacedBy(12.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {

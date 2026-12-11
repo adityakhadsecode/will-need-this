@@ -406,6 +406,7 @@ private fun ProviderCard(vm: SettingsViewModel, s: AppSettings) {
                     )
                     // Wraps onto a second line on narrow screens instead of cutting the labels off.
                     FlowRow(Modifier.padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        val crowded = isTextCrowded()
                         PrimaryButton(
                             text = if (provider == ProviderId.ENDPOINT || provider == ProviderId.CUSTOM) "Connect" else "Verify & save",
                             onClick = { vm.verifyAndSave(provider, keyInput, baseUrl, draftEndpoint) },
@@ -414,8 +415,9 @@ private fun ProviderCard(vm: SettingsViewModel, s: AppSettings) {
                                 else -> keyInput.isNotBlank() || !provider.requiresKey
                             },
                             loading = verifying,
-                            height = 46.dp,
-                            modifier = Modifier.weight(1f),
+                            height = 48.dp,
+                            // Crowded: the main button gets a line of its own so its label isn't cut.
+                            modifier = if (crowded) Modifier.fillMaxWidth() else Modifier.weight(1f),
                         )
                         provider.consoleUrl?.let { url ->
                             SecondaryButton(
@@ -1360,12 +1362,12 @@ private fun Modifier.bleed(x: Dp): Modifier = layout { measurable, constraints -
 @Composable
 private fun SwitchRow(label: String, detail: String?, checked: Boolean, onChange: (Boolean) -> Unit) {
     val c = Wnt.colors
-    Row(Modifier.fillMaxWidth().heightIn(min = 44.dp), verticalAlignment = Alignment.CenterVertically) {
+    Row(Modifier.fillMaxWidth().heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f).padding(end = 12.dp)) {
             Text(label, style = WntType.body, color = c.text1)
             if (detail != null) Text(detail, style = WntType.caption, color = c.text3)
         }
-        WntSwitch(checked = checked, onCheckedChange = onChange)
+        WntSwitch(checked = checked, onCheckedChange = onChange, label = label)
     }
 }
 

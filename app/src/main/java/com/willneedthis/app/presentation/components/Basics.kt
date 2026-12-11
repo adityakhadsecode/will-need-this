@@ -32,6 +32,7 @@ import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Icon
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -494,7 +495,7 @@ fun SecondaryButton(
  * ahead and the trailing edge catches up, so it stretches like a drop and settles round.
  */
 @Composable
-fun WntSwitch(checked: Boolean, onCheckedChange: (Boolean) -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true) {
+fun WntSwitch(checked: Boolean, onCheckedChange: (Boolean) -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true, label: String? = null) {
     val c = Wnt.colors
     val haptics = LocalHapticFeedback.current
     val density = LocalDensity.current
@@ -517,6 +518,8 @@ fun WntSwitch(checked: Boolean, onCheckedChange: (Boolean) -> Unit, modifier: Mo
     val knob by animateColorAsState(if (checked) thumbOn else c.text3, tween(240, easing = WntEaseOut), label = "sw-thumb")
     Canvas(
         modifier
+            .then(if (label != null) Modifier.semantics { contentDescription = label } else Modifier)
+            .minimumInteractiveComponentSize()
             .size(width = trackW, height = 32.dp)
             .graphicsLayer { alpha = if (enabled) 1f else 0.45f }
             .toggleable(

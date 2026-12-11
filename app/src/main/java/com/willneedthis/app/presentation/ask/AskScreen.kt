@@ -493,14 +493,19 @@ private fun timeOfDay(epochMillis: Long): String =
 @Composable
 private fun AskIntro(itemCount: Int) {
     val c = Wnt.colors
-    Column(Modifier.fillMaxWidth().padding(top = 24.dp, bottom = 8.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Box(Modifier.size(52.dp).clip(CircleShape).background(c.ai), contentAlignment = Alignment.Center) {
-            Icon(painterResource(R.drawable.ic_spark), contentDescription = null, tint = c.onAi, modifier = Modifier.size(24.dp))
+    val crowded = isTextCrowded()
+    Column(Modifier.fillMaxWidth().padding(top = if (crowded) 8.dp else 24.dp, bottom = 8.dp), verticalArrangement = Arrangement.spacedBy(if (crowded) 8.dp else 12.dp)) {
+        if (!crowded) {
+            Box(Modifier.size(52.dp).clip(CircleShape).background(c.ai), contentAlignment = Alignment.Center) {
+                Icon(painterResource(R.drawable.ic_spark), contentDescription = null, tint = c.onAi, modifier = Modifier.size(24.dp))
+            }
         }
-        Text("Ask about anything you saved", style = if (isTextCrowded()) WntType.title else WntType.headline, color = c.text1)
+        Text("Ask about anything you saved", style = if (crowded) WntType.title else WntType.headline, color = c.text1)
         Text(
             if (itemCount == 0) {
                 "Your vault is empty so far. Share a reel, link or file to Will Need This, then ask about it here in your own words."
+            } else if (crowded) {
+                "Describe it the way you remember it. Answers link back to your saves."
             } else {
                 "Describe it the way you remember it, like “the reel where I said I'd recreate the desk lighting”. Answers link back to the saves they came from."
             },

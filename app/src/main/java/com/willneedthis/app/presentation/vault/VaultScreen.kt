@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
@@ -336,10 +337,11 @@ private fun SyncLineContent(@DrawableRes icon: Int, label: String, color: Color,
         Modifier
             .clip(WntShapes.pill)
             .pressable(onClick = onClick)
-            .heightIn(min = 40.dp)
+            .heightIn(min = 48.dp)
+            .widthIn(min = 48.dp)
             .padding(horizontal = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(4.dp),
+        horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterHorizontally),
     ) {
         // On a crowded header the label goes and the icon speaks for it, so the wordmark fits.
         val crowded = isTextCrowded()

@@ -267,7 +267,7 @@ fun AppRoot(openItemId: String?, onItemOpened: () -> Unit, openSettings: Boolean
                 .align(Alignment.BottomCenter)
                 .fillMaxWidth()
                 .windowInsetsBottomHeight(WindowInsets.navigationBars)
-                .background(c.bg.copy(alpha = 0.94f)),
+                .background(c.bg),
         )
 
         val lastTab = remember { mutableStateOf(Tab.VAULT) }
